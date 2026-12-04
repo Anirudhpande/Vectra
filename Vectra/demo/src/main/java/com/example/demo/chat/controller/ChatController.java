@@ -76,7 +76,9 @@ public class ChatController {
         if (request == null
                 || isBlank(request.getCredentialId())
                 || isBlank(request.getModelId())
-                || isBlank(request.getMessage())) {
+                || (isBlank(request.getMessage())
+                && (request.getAttachmentIds() == null
+                || request.getAttachmentIds().isEmpty()))) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,

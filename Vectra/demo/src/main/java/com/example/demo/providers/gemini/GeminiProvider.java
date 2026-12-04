@@ -22,6 +22,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import com.example.demo.providers.core.ProviderMessage;
+import java.util.Base64;
 
 @Component
 public class GeminiProvider implements Provider {
@@ -105,6 +107,189 @@ public class GeminiProvider implements Provider {
         }
 
         return models;
+    }
+
+    @Override
+    public ProviderResponse sendMultimodalRequest(
+            API api,
+            String selectedModel,
+            List<ProviderMessage> messages
+    ) throws Exception {
+
+        if (api == null) {
+            throw new IllegalArgumentException(
+                    "Gemini API credentials are required"
+            );
+        }
+
+        if (selectedModel == null || selectedModel.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Gemini model ID is required"
+            );
+        }
+
+        if (messages == null || messages.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Messages are required"
+            );
+        }
+
+        JsonObject payload = new JsonObject();
+        JsonArray contents = new JsonArray();
+        JsonArray systemParts = new JsonArray();
+
+        for (ProviderMessage message : messages) {
+
+            if (message == null) {
+                throw new IllegalArgumentException(
+                        "Messages cannot contain null entries"
+                );
+            }
+
+            String role = message.role();
+
+            if ("system".equals(role)) {
+
+                for (ProviderMessage.ContentPart part : message.content()) {
+
+                    if (!(part instanceof ProviderMessage.TextPart textPart)) {
+                        throw new IllegalArgumentException(
+                                "Gemini system instructions cannot contain images"
+                        );
+                    }
+
+                    JsonObject text = new JsonObject();
+                    text.addProperty("text", textPart.text());
+                    systemParts.add(text);
+                }
+
+                continue;
+            }
+
+            String geminiRole;
+
+            if ("user".equals(role)) {
+                geminiRole = "user";
+            } else if ("assistant".equals(role)) {
+                geminiRole = "model";
+            } else {
+                throw new IllegalArgumentException(
+                        "Unsupported Gemini message role: " + role
+                );
+            }
+
+            JsonObject contentObject = new JsonObject();
+            JsonArray parts = new JsonArray();
+
+            for (ProviderMessage.ContentPart part : message.content()) {
+
+                if (part instanceof ProviderMessage.TextPart textPart) {
+
+                    JsonObject text = new JsonObject();
+                    text.addProperty("text", textPart.text());
+                    parts.add(text);
+
+                } else if (part instanceof ProviderMessage.ImagePart imagePart) {
+
+                    if (!"user".equals(role)) {
+                        throw new IllegalArgumentException(
+                                "Gemini images are only supported in user messages"
+                        );
+                    }
+
+                    String mediaType = imagePart.mediaType().toLowerCase();
+
+                    if (!List.of(
+                            "image/jpeg",
+                            "image/png",
+                            "image/webp"
+                    ).contains(mediaType)) {
+                        throw new IllegalArgumentException(
+                                "Unsupported Gemini image format: " + mediaType
+                        );
+                    }
+
+                    JsonObject inlineData = new JsonObject();
+                    inlineData.addProperty("mime_type", mediaType);
+                    inlineData.addProperty(
+                            "data",
+                            Base64.getEncoder().encodeToString(imagePart.data())
+                    );
+
+                    JsonObject image = new JsonObject();
+                    image.add("inline_data", inlineData);
+
+                    parts.add(image);
+                }
+            }
+
+            if (parts.isEmpty()) {
+                continue;
+            }
+
+            contentObject.addProperty("role", geminiRole);
+            contentObject.add("parts", parts);
+
+            contents.add(contentObject);
+        }
+
+        if (!systemParts.isEmpty()) {
+
+            JsonObject systemInstruction = new JsonObject();
+            systemInstruction.add("parts", systemParts);
+
+            payload.add("systemInstruction", systemInstruction);
+        }
+
+        if (contents.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Gemini requires at least one user or assistant message"
+            );
+        }
+
+        payload.add("contents", contents);
+
+        long maxOutputTokens = DEFAULT_OUTPUT_TOKENS;
+
+        try {
+
+            Modelnfo modelInfo = getModelInfo(api, selectedModel);
+
+            if (modelInfo != null && modelInfo.getMaxOutputTokens() > 0) {
+                maxOutputTokens = Math.min(
+                        modelInfo.getMaxOutputTokens(),
+                        Integer.MAX_VALUE
+                );
+            }
+
+        } catch (Exception ignored) {
+            // Keep the default output token limit.
+        }
+
+        JsonObject generationConfig = new JsonObject();
+        generationConfig.addProperty("maxOutputTokens", maxOutputTokens);
+
+        payload.add("generationConfig", generationConfig);
+
+        String model = normalizeModelId(selectedModel);
+
+        String url = BASE_URL
+                + "/models/"
+                + model
+                + ":generateContent";
+
+        HttpRequest request = requestBuilder(api, url)
+                .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
+                .build();
+
+        HttpResponse<String> response = client.send(
+                request,
+                HttpResponse.BodyHandlers.ofString()
+        );
+
+        ensureSuccessful(response, "Gemini multimodal request failed");
+
+        return parseResponse(response.body());
     }
 
     @Override

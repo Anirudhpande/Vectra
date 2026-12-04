@@ -24,6 +24,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import com.example.demo.providers.core.ProviderMessage;
+import java.util.Base64;
 
 @Component
 public class OpenAIProvider implements Provider {
@@ -240,6 +242,21 @@ public class OpenAIProvider implements Provider {
         }
 
         json.add("input", input);
+        System.err.println("========== MULTIMODAL DEBUG ==========");
+        System.err.println("EXECUTING UPDATED OPENAI PROVIDER");
+        System.err.println("INPUT COUNT: " + input.size());
+        System.err.println("PAYLOAD: " + json);
+        System.err.println("======================================");
+
+
+        String debugJson = json.toString()
+                .replaceAll(
+                        "\"image_url\":\"data:[^\"]+\"",
+                        "\"image_url\":\"[REDACTED]\""
+                );
+
+        System.out.println(debugJson);
+        System.out.println(json.toString());
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(RESPONSES_URL))
@@ -254,6 +271,137 @@ public class OpenAIProvider implements Provider {
                                 json.toString()
                         )
                 )
+                .build();
+
+        HttpResponse<String> response = execute(request);
+
+        if (!isSuccessful(response.statusCode())) {
+            throw new Exception(
+                    "OpenAI request failed: "
+                            + extractErrorMessage(
+                            response.body(),
+                            response.statusCode()
+                    )
+            );
+        }
+
+        return parseResponse(response.body());
+    }
+
+    @Override
+    public ProviderResponse sendMultimodalRequest(
+            API api,
+            String selectedModel,
+            List<ProviderMessage> messages
+    ) throws Exception {
+
+        if (api == null) {
+            throw new IllegalArgumentException("OpenAI credential is required");
+        }
+
+        if (selectedModel == null || selectedModel.isBlank()) {
+            throw new IllegalArgumentException("Model ID is required");
+        }
+
+        if (messages == null || messages.isEmpty()) {
+            throw new IllegalArgumentException("At least one message is required");
+        }
+
+        String apiKey = decryptApiKey(api);
+        Modelnfo modelInfo = getModelInfo(api, selectedModel);
+
+        JsonObject json = new JsonObject();
+        json.addProperty("model", selectedModel);
+        json.addProperty("max_output_tokens", modelInfo.getMaxOutputTokens());
+
+        JsonArray input = new JsonArray();
+
+        for (ProviderMessage message : messages) {
+            if (message == null) {
+                continue;
+            }
+
+            JsonObject item = new JsonObject();
+            item.addProperty("role", message.role());
+
+// Assistant messages must use plain string content.
+            if ("assistant".equals(message.role())) {
+
+                StringBuilder assistantText = new StringBuilder();
+
+                for (ProviderMessage.ContentPart part : message.content()) {
+                    if (part instanceof ProviderMessage.TextPart textPart) {
+                        assistantText.append(textPart.text());
+                    } else {
+                        throw new IllegalArgumentException(
+                                "Assistant messages cannot contain image input"
+                        );
+                    }
+                }
+
+                item.addProperty("content", assistantText.toString());
+                input.add(item);
+                continue;
+            }
+
+            JsonArray content = new JsonArray();
+
+            for (ProviderMessage.ContentPart part : message.content()) {
+
+                if (part instanceof ProviderMessage.TextPart textPart) {
+                    JsonObject textContent = new JsonObject();
+                    textContent.addProperty("type", "input_text");
+                    textContent.addProperty("text", textPart.text());
+                    content.add(textContent);
+
+                } else if (part instanceof ProviderMessage.ImagePart imagePart) {
+
+                    String mediaType = imagePart.mediaType().toLowerCase(Locale.ROOT);
+
+                    if (!List.of(
+                            "image/jpeg",
+                            "image/png",
+                            "image/gif",
+                            "image/webp"
+                    ).contains(mediaType)) {
+                        throw new IllegalArgumentException(
+                                "Unsupported image format: " + mediaType
+                        );
+                    }
+
+                    String base64 = Base64.getEncoder()
+                            .encodeToString(imagePart.data());
+
+                    JsonObject imageContent = new JsonObject();
+                    imageContent.addProperty("type", "input_image");
+                    imageContent.addProperty(
+                            "image_url",
+                            "data:" + mediaType + ";base64," + base64
+                    );
+
+                    content.add(imageContent);
+                }
+            }
+
+            item.add("content", content);
+            input.add(item);
+        }
+
+        if (input.isEmpty()) {
+            throw new IllegalArgumentException("No valid messages provided");
+        }
+
+        json.add("input", input);
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(RESPONSES_URL))
+                .timeout(REQUEST_TIMEOUT)
+                .header(
+                        api.getAuthHeader(),
+                        api.getAuthPrefix() + apiKey
+                )
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.toString()))
                 .build();
 
         HttpResponse<String> response = execute(request);

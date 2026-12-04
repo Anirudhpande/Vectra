@@ -718,7 +718,11 @@ const handleSendMessage = async () => {
             <button
               type="button"
               onClick={handleSendMessage}
-              disabled={!conversation || !draft.trim() || isSending}
+              disabled={
+                !conversation ||
+                 (!draft.trim() && attachments.length === 0) ||
+                 isSending
+}
               aria-label="Send message"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-black transition hover:bg-white/85 active:scale-95 disabled:cursor-not-allowed disabled:opacity-25"
             >

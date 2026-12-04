@@ -22,6 +22,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import com.example.demo.providers.core.ProviderMessage;
+import java.util.Base64;
 
 @Component
 public class AnthropicProvider implements Provider {
@@ -116,6 +118,139 @@ public class AnthropicProvider implements Provider {
 
         return parseResponse(response.body());
     }
+
+
+    @Override
+    public ProviderResponse sendMultimodalRequest(
+            API api,
+            String selectedModel,
+            List<ProviderMessage> messages
+    ) throws Exception {
+
+        if (messages == null || messages.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "At least one message is required"
+            );
+        }
+
+        JsonObject payload = new JsonObject();
+        payload.addProperty("model", selectedModel);
+        payload.addProperty("max_tokens", 2048);
+
+        JsonArray chatMessages = new JsonArray();
+        StringBuilder systemPrompt = new StringBuilder();
+
+        for (ProviderMessage message : messages) {
+
+            if ("system".equals(message.role())) {
+
+                for (ProviderMessage.ContentPart part : message.content()) {
+                    if (part instanceof ProviderMessage.TextPart textPart) {
+                        if (!systemPrompt.isEmpty()) {
+                            systemPrompt.append("\n");
+                        }
+                        systemPrompt.append(textPart.text());
+                    } else {
+                        throw new IllegalArgumentException(
+                                "Anthropic system messages cannot contain images"
+                        );
+                    }
+                }
+
+                continue;
+            }
+
+            if (!"user".equals(message.role())
+                    && !"assistant".equals(message.role())) {
+                throw new IllegalArgumentException(
+                        "Unsupported Anthropic message role: " + message.role()
+                );
+            }
+
+            JsonObject chatMessage = new JsonObject();
+            chatMessage.addProperty("role", message.role());
+
+            JsonArray content = new JsonArray();
+
+            for (ProviderMessage.ContentPart part : message.content()) {
+
+                if (part instanceof ProviderMessage.TextPart textPart) {
+
+                    JsonObject textBlock = new JsonObject();
+                    textBlock.addProperty("type", "text");
+                    textBlock.addProperty("text", textPart.text());
+
+                    content.add(textBlock);
+
+                } else if (part instanceof ProviderMessage.ImagePart imagePart) {
+
+                    if (!"user".equals(message.role())) {
+                        throw new IllegalArgumentException(
+                                "Images are only supported in user messages"
+                        );
+                    }
+
+                    String mediaType = imagePart.mediaType().toLowerCase();
+
+                    if (!List.of(
+                            "image/jpeg",
+                            "image/png",
+                            "image/gif",
+                            "image/webp"
+                    ).contains(mediaType)) {
+                        throw new IllegalArgumentException(
+                                "Unsupported Anthropic image format: " + mediaType
+                        );
+                    }
+
+                    JsonObject source = new JsonObject();
+                    source.addProperty("type", "base64");
+                    source.addProperty("media_type", mediaType);
+                    source.addProperty(
+                            "data",
+                            Base64.getEncoder().encodeToString(imagePart.data())
+                    );
+
+                    JsonObject imageBlock = new JsonObject();
+                    imageBlock.addProperty("type", "image");
+                    imageBlock.add("source", source);
+
+                    content.add(imageBlock);
+                }
+            }
+
+            chatMessage.add("content", content);
+            chatMessages.add(chatMessage);
+        }
+
+        if (!systemPrompt.isEmpty()) {
+            payload.addProperty("system", systemPrompt.toString());
+        }
+
+        if (chatMessages.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No valid messages were provided"
+            );
+        }
+
+        payload.add("messages", chatMessages);
+
+        HttpResponse<String> response = client.send(
+                requestBuilder(api, BASE_URL + "/messages")
+                        .POST(
+                                HttpRequest.BodyPublishers.ofString(
+                                        payload.toString()
+                                )
+                        )
+                        .build(),
+                HttpResponse.BodyHandlers.ofString()
+        );
+
+        ensureSuccessul(response, "Anthropic multimodal request failed");
+
+        return parseResponse(response.body());
+    }
+
 
     private ProviderResponse parseResponse(String responseBody) {
         JsonObject response =

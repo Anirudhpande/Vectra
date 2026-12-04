@@ -119,12 +119,14 @@ public class ChatService {
                         context,
                         conversation.getOwnerId()
                 );
-
+        
         return provider.sendMultimodalRequest(
                 api,
                 model.getModelId(),
                 providerMessages
         );
+
+
     }
 
     private List<ProviderMessage> convertToProviderMessages(
