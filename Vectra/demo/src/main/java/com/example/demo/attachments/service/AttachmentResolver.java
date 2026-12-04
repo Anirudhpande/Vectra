@@ -14,7 +14,7 @@ import java.util.List;
 public class AttachmentResolver {
 
         private static final int MAX_ATTACHMENTS = 5;
-        private static final long MAX_FILE_SIZE = 10*1042*1042;
+        private static final long MAX_FILE_SIZE = 10*1024*1024;
 
         private final AttachmentService attachmentService;
 

@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import com.example.demo.attachments.service.AttachmentResolver;
 
 @RestController
 public class ChatController {
@@ -46,6 +47,7 @@ public class ChatController {
     private final KeyService keyService;
     private final ConversationTitleService conversationTitleService;
     private final AttachmentService attachmentService;
+    private final AttachmentResolver attachmentResolver;
 
     public ChatController(
             ConversationStore conversationStore,
@@ -53,7 +55,8 @@ public class ChatController {
             CompactionService compactionService,
             KeyService keyService,
             ConversationTitleService conversationTitleService,
-            AttachmentService attachmentService
+            AttachmentService attachmentService,
+            AttachmentResolver attachmentResolver
     ) {
         this.conversationStore = conversationStore;
         this.contextManager = contextManager;
@@ -61,6 +64,7 @@ public class ChatController {
         this.keyService = keyService;
         this.conversationTitleService = conversationTitleService;
         this.attachmentService = attachmentService;
+        this.attachmentResolver = attachmentResolver;
     }
 
     @PostMapping("/api/chats")
@@ -150,7 +154,8 @@ public class ChatController {
                 api,
                 request.getMessage(),
                 contextManager,
-                compactionService
+                compactionService,
+                attachmentResolver
         );
 
         ChatResponse chatResponse;
