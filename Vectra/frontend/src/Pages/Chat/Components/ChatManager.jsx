@@ -11,6 +11,7 @@ import {
   MessageCircle,
   UserRound,
   Images,
+  ImagePlus
 } from 'lucide-react'
 
 
@@ -27,9 +28,11 @@ const ChatManager = ({
   onConversationTitleUpdate,
   onOpenLibrary,
   onOpenConversations,
+  onOpenImageGeneration,  
 }) => {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
+    
 
   const [conversations, setConversations] = useState([])
   const [search, setSearch] = useState('')
@@ -307,6 +310,16 @@ const ChatManager = ({
           <Images size={16} />
           Library
         </button>
+
+        {/* IMAGE GENERATION */}
+      <button
+        type="button"
+        onClick={onOpenImageGeneration}
+        className="mt-2 flex w-full items-center gap-3 rounded-lg border border-white/[0.08] bg-white/[0.025] px-4 py-3 text-xs font-medium text-white/70 transition hover:bg-white/[0.07] hover:text-white"
+      >
+        <ImagePlus size={16} />
+        Image Generation
+      </button>
 
         {/* CONVERSATIONS */}
         <button

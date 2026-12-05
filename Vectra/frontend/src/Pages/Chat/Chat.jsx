@@ -6,6 +6,7 @@ import { getCsrfHeaders } from '../../lib/csrf'
 import ChatManager from './Components/ChatManager'
 import ChatFlow from './Components/ChatFlow'
 import Library from '../Library/Library'
+import ImageGeneration from '../Chat/Components/ImageGeneration/ImageGenerartion'
 
 const Chat = () => {
   const [activeConversation, setActiveConversation] = useState(null)
@@ -304,6 +305,7 @@ const Chat = () => {
           onSelectConversation={selectConversation}
           onConversationTitleUpdate={updateConversationTitle}
           onOpenLibrary={() => setActiveView('library')}
+          onOpenImageGeneration={() => setActiveView('image-generation')}
           onOpenConversations={() => setActiveView('chat')}
         />
       </aside>
@@ -327,10 +329,15 @@ const Chat = () => {
             onSendMessage={sendMessage}
             onConversationSaved={saveConversation}
           />
-        ) : (
-          <Library />
-        )}
-      </main>
+        ) : activeView === 'library' ? (
+            <Library />
+          ) : activeView === 'image-generation' ? (
+            <ImageGeneration
+              credentials={credentials}
+              credentialId={credentialId}
+              onCredentialChange={setCredentialId}
+            /> ) : null }
+                </main>
     </div>
   )
 }

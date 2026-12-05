@@ -4,7 +4,10 @@ import { API_BASE } from '../../../../config'
 
 const EMPTY_IDS = []
 
-const MessageAttachments = ({ attachmentIds = EMPTY_IDS }) => {
+const MessageAttachments = ({
+  attachmentIds = EMPTY_IDS,
+  previewAttachments = [],
+}) => {
   const [images, setImages] = useState([])
 
   useEffect(() => {
@@ -12,18 +15,21 @@ const MessageAttachments = ({ attachmentIds = EMPTY_IDS }) => {
     const objectUrls = []
 
     const loadImages = async () => {
+      setImages([])
+
+      if (!attachmentIds.length) return
+
       try {
         const loadedImages = await Promise.all(
           attachmentIds.map(async (id) => {
             try {
               const response = await fetch(
                 `${API_BASE}/api/attachments/${encodeURIComponent(id)}/content`,
-                { credentials: 'include' }
+                { credentials: 'include' },
               )
 
               if (!response.ok) {
-                console.error(`Image fetch failed: ${id}`, response.status)
-                return null
+                throw new Error(`Image fetch failed: ${response.status}`)
               }
 
               const blob = await response.blob()
@@ -35,7 +41,7 @@ const MessageAttachments = ({ attachmentIds = EMPTY_IDS }) => {
               console.error('Failed to load attachment:', id, error)
               return null
             }
-          })
+          }),
         )
 
         if (!cancelled) {
@@ -46,11 +52,7 @@ const MessageAttachments = ({ attachmentIds = EMPTY_IDS }) => {
       }
     }
 
-    if (attachmentIds.length > 0) {
-      loadImages()
-    } else {
-      setImages([])
-    }
+    loadImages()
 
     return () => {
       cancelled = true
@@ -58,15 +60,27 @@ const MessageAttachments = ({ attachmentIds = EMPTY_IDS }) => {
     }
   }, [attachmentIds])
 
-  if (!images.length) return null
+  // Show local previews immediately while the message is being uploaded.
+  // Once the message is reloaded, attachmentIds will provide the stored images.
+  const previews = previewAttachments
+    .filter((attachment) => attachment.previewUrl)
+    .map((attachment) => ({
+      id: attachment.localId,
+      url: attachment.previewUrl,
+      filename: attachment.filename,
+    }))
+
+  const displayedImages = previews.length ? previews : images
+
+  if (!displayedImages.length) return null
 
   return (
     <div className="mb-3 flex flex-wrap gap-2">
-      {images.map((image) => (
+      {displayedImages.map((image) => (
         <img
           key={image.id}
           src={image.url}
-          alt="Message attachment"
+          alt={image.filename || 'Message attachment'}
           className="max-h-64 max-w-full rounded-xl border border-black/10 object-contain"
         />
       ))}
@@ -75,4 +89,3 @@ const MessageAttachments = ({ attachmentIds = EMPTY_IDS }) => {
 }
 
 export default MessageAttachments
-    

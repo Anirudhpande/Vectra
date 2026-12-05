@@ -352,6 +352,7 @@ export const ChatFlow = ({
   }, [draft])
 
   
+
 const handleSendMessage = async () => {
   const text = draft.trim()
 
@@ -364,49 +365,51 @@ const handleSendMessage = async () => {
     return
   }
 
+  // Capture everything before clearing the composer
   const originalConversation = conversation
   const selectedAttachments = [...attachments]
 
- const userMessage = {
-  id: `${Date.now()}-user`,
-  role: 'user',
-  content: text,
-  time: getCurrentTime(),
+  const userMessage = {
+    id: `${Date.now()}-user`,
+    role: 'user',
+    content: text,
+    time: getCurrentTime(),
+    attachments: selectedAttachments.map((attachment) => ({
+      localId: attachment.localId,
+      previewUrl: attachment.previewUrl,
+      filename: attachment.file?.name,
+    })),
+    attachmentIds: [],
+  }
 
-  attachments: selectedAttachments.map((attachment) => ({
-    localId: attachment.localId,
-    previewUrl: attachment.previewUrl,
-    filename: attachment.file?.name,
-  })),
-}
-
+  // Update UI immediately
   setMessages((previous) => [...previous, userMessage])
   setDraft('')
+  setAttachments([])
   setError('')
   setIsSending(true)
 
   try {
     const result = await onSendMessage(
-    text,
-    originalConversation,
-    selectedAttachments,
-  )
+      text,
+      originalConversation,
+      selectedAttachments,
+    )
 
-  setMessages((previous) =>
-    previous.map((message) =>
-      message.id === userMessage.id
-        ? {
-            ...message,
-            attachmentIds: result?.attachmentIds || [],
-          }
-        : message,
-    ),
-  )
+    // Update the sent message with persisted attachment IDs
+    setMessages((previous) =>
+      previous.map((message) =>
+        message.id === userMessage.id
+          ? {
+              ...message,
+              attachmentIds: result?.attachmentIds || [],
+            }
+          : message,
+      ),
+    )
 
-    const savedConversation = result?.conversation
-
-    if (savedConversation) {
-      onConversationSaved?.(savedConversation)
+    if (result?.conversation) {
+      onConversationSaved?.(result.conversation)
     }
 
     const reply =
@@ -431,33 +434,24 @@ const handleSendMessage = async () => {
     if (result?.providerResponse?.usage) {
       setUsage(result.providerResponse.usage)
     }
-
-    // Clear attachments only after successful message handling
-    selectedAttachments.forEach((attachment) => {
-      if (attachment.previewUrl) {
-        URL.revokeObjectURL(attachment.previewUrl)
-        previewUrlsRef.current.delete(attachment.previewUrl)
-      }
-    })
-
-    setAttachments((previous) =>
-      previous.filter(
-        (attachment) =>
-          !selectedAttachments.some(
-            (selected) => selected.localId === attachment.localId,
-          ),
-      ),
-    )
   } catch (err) {
     setMessages((previous) =>
       previous.filter((message) => message.id !== userMessage.id),
     )
 
+    // Restore attachments if the request fails
+    setAttachments((previous) => [
+      ...selectedAttachments,
+      ...previous,
+    ])
+
+    setDraft(text)
     setError(err.message || 'Message could not be sent. Please try again.')
   } finally {
     setIsSending(false)
   }
 }
+
 
 
   const handleKeyDown = (event) => {
