@@ -5,6 +5,7 @@ import { getCsrfHeaders } from '../../lib/csrf'
 
 import ChatManager from './Components/ChatManager'
 import ChatFlow from './Components/ChatFlow'
+import Library from '../Library/Library'
 
 const Chat = () => {
   const [activeConversation, setActiveConversation] = useState(null)
@@ -18,6 +19,7 @@ const Chat = () => {
   const [loadingCredentials, setLoadingCredentials] = useState(true)
   const [loadingModels, setLoadingModels] = useState(false)
   const [error, setError] = useState('')
+  const [activeView, setActiveView] = useState('chat')
 
   // Load saved API credentials
   useEffect(() => {
@@ -301,26 +303,33 @@ const Chat = () => {
           onNewConversation={startNewConversation}
           onSelectConversation={selectConversation}
           onConversationTitleUpdate={updateConversationTitle}
+          onOpenLibrary={() => setActiveView('library')}
+          onOpenConversations={() => setActiveView('chat')}
         />
       </aside>
 
       {/* CHAT WORKSPACE */}
+      {/* MAIN WORKSPACE */}
       <main className="min-w-0 flex-1 overflow-hidden">
-        <ChatFlow
-          className="h-full w-full"
-          conversation={activeConversation}
-          credentials={credentials}
-          credentialId={credentialId}
-          onCredentialChange={setCredentialId}
-          models={models}
-          modelId={modelId}
-          onModelChange={setModelId}
-          loadingCredentials={loadingCredentials}
-          loadingModels={loadingModels}
-          error={error}
-          onSendMessage={sendMessage}
-          onConversationSaved={saveConversation}
-        />
+        {activeView === 'chat' ? (
+          <ChatFlow
+            className="h-full w-full"
+            conversation={activeConversation}
+            credentials={credentials}
+            credentialId={credentialId}
+            onCredentialChange={setCredentialId}
+            models={models}
+            modelId={modelId}
+            onModelChange={setModelId}
+            loadingCredentials={loadingCredentials}
+            loadingModels={loadingModels}
+            error={error}
+            onSendMessage={sendMessage}
+            onConversationSaved={saveConversation}
+          />
+        ) : (
+          <Library />
+        )}
       </main>
     </div>
   )

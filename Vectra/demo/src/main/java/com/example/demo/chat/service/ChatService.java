@@ -114,10 +114,15 @@ public class ChatService {
             );
         }
 
+        int maxImages = provider.getMaxImagesPerRequest(
+                model.getModelId()
+        );
+
         List<ProviderMessage> providerMessages =
                 convertToProviderMessages(
                         context,
-                        conversation.getOwnerId()
+                        conversation.getOwnerId(),
+                        maxImages
                 );
 
         return provider.sendMultimodalRequest(
@@ -131,16 +136,29 @@ public class ChatService {
 
     private List<ProviderMessage> convertToProviderMessages(
             List<Message> messages,
-            String userId
+            String userId,
+            int maxImages
     ) throws Exception {
+
+        if (maxImages < 0) {
+            throw new IllegalArgumentException(
+                    "Maximum image count cannot be negative"
+            );
+        }
+
+        List<List<String>> selectedAttachments =
+                selectRecentAttachments(messages, maxImages);
 
         List<ProviderMessage> result = new ArrayList<>();
 
-        for (Message message : messages) {
+        for (int i = 0; i < messages.size(); i++) {
+
+            Message message = messages.get(i);
 
             List<ProviderMessage.ContentPart> parts =
                     new ArrayList<>();
 
+            // Preserve all conversation text.
             if (message.getContent() != null
                     && !message.getContent().isBlank()) {
 
@@ -149,9 +167,10 @@ public class ChatService {
                 ));
             }
 
+            // Resolve only the selected images.
             List<ResolvedAttachment> attachments =
                     attachmentResolver.resolve(
-                            message.getAttachmentIds(),
+                            selectedAttachments.get(i),
                             userId
                     );
 
@@ -171,5 +190,50 @@ public class ChatService {
         }
 
         return List.copyOf(result);
+    }
+
+
+    private List<List<String>> selectRecentAttachments(
+            List<Message> messages,
+            int maxImages
+    ) {
+
+        List<List<String>> selected = new ArrayList<>();
+
+        for (int i = 0; i < messages.size(); i++) {
+            selected.add(new ArrayList<>());
+        }
+
+        int remaining = maxImages;
+
+        // Traverse backwards so the newest images get priority.
+        for (int i = messages.size() - 1;
+             i >= 0 && remaining > 0;
+             i--) {
+
+            List<String> attachmentIds =
+                    messages.get(i).getAttachmentIds();
+
+            if (attachmentIds == null || attachmentIds.isEmpty()) {
+                continue;
+            }
+
+            for (int j = attachmentIds.size() - 1;
+                 j >= 0 && remaining > 0;
+                 j--) {
+
+                selected.get(i).add(attachmentIds.get(j));
+                remaining--;
+            }
+        }
+
+        // Restore original attachment order within each message.
+        for (List<String> attachmentIds : selected) {
+            java.util.Collections.reverse(attachmentIds);
+        }
+
+        return selected.stream()
+                .map(List::copyOf)
+                .toList();
     }
 }

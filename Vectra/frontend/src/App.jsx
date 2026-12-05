@@ -6,6 +6,7 @@ import Login from './Pages/Login/Login'
 import Credentials from './Pages/Credentials/Credentials'
 import ProtectedRoute from './Components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
+import Library from './Pages/Library/Library'
 
 const App = () => {
   return (
@@ -19,6 +20,7 @@ const App = () => {
           <Route path="/credentials" element={<ProtectedRoute><Credentials /></ProtectedRoute>} />
           <Route path="/models" element={<Navigate to="/credentials" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
+       
         </Routes>
       </AuthProvider>
     </BrowserRouter>

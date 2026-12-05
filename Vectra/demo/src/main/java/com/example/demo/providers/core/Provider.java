@@ -20,6 +20,10 @@ public interface Provider {
             List<Message> messages
     ) throws Exception;
 
+    default int getMaxImagesPerRequest(String selectedModel) {
+        return Integer.MAX_VALUE;
+    }
+
     default ProviderResponse sendMultimodalRequest(
             API api,
             String selectedModel,

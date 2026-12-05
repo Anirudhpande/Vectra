@@ -10,7 +10,9 @@ import {
   RefreshCw,
   MessageCircle,
   UserRound,
+  Images,
 } from 'lucide-react'
+
 
 import { API_BASE } from '../../../config'
 import { getCsrfHeaders } from '../../../lib/csrf'
@@ -23,6 +25,8 @@ const ChatManager = ({
   onNewConversation,
   onSelectConversation,
   onConversationTitleUpdate,
+  onOpenLibrary,
+  onOpenConversations,
 }) => {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
@@ -37,6 +41,8 @@ const ChatManager = ({
   const displayName = user?.name || user?.username || 'User'
   const displayEmail = user?.email || ''
   const displayInitial = displayName.charAt(0).toUpperCase()
+
+
 
   // Load conversations from backend
   const loadConversations = useCallback(async ({ silent = false } = {}) => {
@@ -290,6 +296,26 @@ const ChatManager = ({
         >
           <Plus size={15} />
           New conversation
+        </button>
+
+        {/* LIBRARY */}
+        <button
+          type="button"
+          onClick={onOpenLibrary}
+          className="mt-3 flex w-full items-center gap-3 rounded-lg border border-white/[0.08] bg-white/[0.025] px-4 py-3 text-xs font-medium text-white/70 transition hover:bg-white/[0.07] hover:text-white"
+        >
+          <Images size={16} />
+          Library
+        </button>
+
+        {/* CONVERSATIONS */}
+        <button
+          type="button"
+          onClick={onOpenConversations}
+          className="mt-2 flex w-full items-center gap-3 rounded-lg border border-white/[0.08] bg-white/[0.025] px-4 py-3 text-xs font-medium text-white/70 transition hover:bg-white/[0.07] hover:text-white"
+        >
+          <MessageSquare size={16} />
+          Conversations
         </button>
 
         {/* SEARCH */}

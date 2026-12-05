@@ -330,6 +330,12 @@ public class GroqProvider implements Provider {
     }
 
     @Override
+    public int getMaxImagesPerRequest(String selectedModel) {
+        return 3;
+    }
+
+
+    @Override
     public ProviderResponse sendRequest() {
 
         throw new UnsupportedOperationException(
