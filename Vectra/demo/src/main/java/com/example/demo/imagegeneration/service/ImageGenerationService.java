@@ -7,6 +7,7 @@ import com.example.demo.credentials.model.API;
 import com.example.demo.credentials.service.KeyService;
 import com.example.demo.imagegeneration.core.GeneratedImage;
 import com.example.demo.imagegeneration.openai.OpenAIImageGenerationProvider;
+import com.example.demo.imagegeneration.gemini.GeminiImageGenerationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
@@ -16,15 +17,18 @@ public class ImageGenerationService {
     private final KeyService keyService;
     private final AttachmentService attachmentService;
     private final OpenAIImageGenerationProvider openAIProvider;
+    private final GeminiImageGenerationProvider geminiProvider;
 
     public ImageGenerationService(
             KeyService keyService,
             AttachmentService attachmentService,
-            OpenAIImageGenerationProvider openAIProvider
+            OpenAIImageGenerationProvider openAIProvider,
+            GeminiImageGenerationProvider geminiProvider
     ) {
         this.keyService = keyService;
         this.attachmentService = attachmentService;
         this.openAIProvider = openAIProvider;
+        this.geminiProvider = geminiProvider;
     }
 
     public Attachment generateImage(
@@ -46,20 +50,28 @@ public class ImageGenerationService {
             );
         }
 
-        if (!"openai".equalsIgnoreCase(api.getProviderName())) {
+        String providerName = api.getProviderName();
+
+        GeneratedImage generatedImage;
+
+        if ("openai".equalsIgnoreCase(providerName)) {
+
+            generatedImage = openAIProvider.generate(
+                    api, modelId, prompt, quality, aspectRatio, style
+            );
+
+        } else if ("gemini".equalsIgnoreCase(providerName)) {
+
+            generatedImage = geminiProvider.generate(
+                    api, modelId, prompt, quality, aspectRatio, style
+            );
+
+        } else {
             throw new IllegalArgumentException(
-                    "Image generation currently supports OpenAI only"
+                    "Image generation is not supported for provider: "
+                            + providerName
             );
         }
-
-        GeneratedImage generatedImage = openAIProvider.generate(
-                api,
-                modelId,
-                prompt,
-                quality,
-                aspectRatio,
-                style
-        );
 
         return attachmentService.storeGeneratedImage(
                 generatedImage.data(),

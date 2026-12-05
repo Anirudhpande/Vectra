@@ -20,9 +20,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.example.demo.imagegeneration.core.ImageModel;
+import com.example.demo.imagegeneration.core.ImageModelProvider;
+import java.util.ArrayList;
+import java.util.List;
+
 @Component
 public class OpenAIImageGenerationProvider
-        implements ImageGenerationProvider {
+        implements ImageGenerationProvider, ImageModelProvider {
 
     private static final String GENERATIONS_URL =
             "https://api.openai.com/v1/images/generations";
@@ -87,6 +92,82 @@ public class OpenAIImageGenerationProvider
                 .connectTimeout(Duration.ofSeconds(15))
                 .build();
     }
+
+
+    @Override
+    public List<ImageModel> getAvailableModels(API api) throws Exception {
+
+        if (api == null ||
+                !"openai".equalsIgnoreCase(api.getProviderName())) {
+            throw new IllegalArgumentException(
+                    "A valid OpenAI credential is required"
+            );
+        }
+
+        String apiKey = credentialResolver.decryptApiKey(api);
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("https://api.openai.com/v1/models"))
+                .timeout(Duration.ofSeconds(30))
+                .header(
+                        api.getAuthHeader(),
+                        api.getAuthPrefix() + apiKey
+                )
+                .GET()
+                .build();
+
+        HttpResponse<String> response = client.send(
+                request,
+                HttpResponse.BodyHandlers.ofString()
+        );
+
+        if (response.statusCode() < 200 ||
+                response.statusCode() >= 300) {
+            throw new Exception(
+                    "OpenAI model discovery failed: HTTP "
+                            + response.statusCode()
+            );
+        }
+
+        JsonObject json = JsonParser.parseString(response.body())
+                .getAsJsonObject();
+
+        if (!json.has("data") || !json.get("data").isJsonArray()) {
+            throw new Exception("Invalid OpenAI models response");
+        }
+
+        List<ImageModel> models = new ArrayList<>();
+        JsonArray data = json.getAsJsonArray("data");
+
+        for (int i = 0; i < data.size(); i++) {
+
+            JsonObject model = data.get(i).getAsJsonObject();
+
+            if (!model.has("id")) {
+                continue;
+            }
+
+            String modelId = model.get("id").getAsString();
+
+            // Keep only known OpenAI image-generation model families.
+            if (!modelId.startsWith("gpt-image-") &&
+                    !modelId.equals("chatgpt-image-latest")) {
+                continue;
+            }
+
+            String displayName = modelId
+                    .replace("-", " ");
+
+            models.add(new ImageModel(
+                    modelId,
+                    displayName,
+                    "OpenAI image generation model"
+            ));
+        }
+
+        return models;
+    }
+
 
     @Override
     public GeneratedImage generate(
