@@ -203,95 +203,105 @@ const Chat = () => {
   }, [])
 
   // Send a message with optional image attachments
-  const sendMessage = useCallback(
-    async (message, conversation, attachments = []) => {
-      if (!credentialId || !modelId) {
-        throw new Error('Select an API credential and model first.')
+  
+const sendMessage = useCallback(
+  async (message, conversation, attachments = []) => {
+    if (!credentialId || !modelId) {
+      throw new Error('Select an API credential and model first.')
+    }
+
+    const attachmentIds = []
+
+    for (const attachment of attachments) {
+      // Existing library file: reuse its ID.
+      if (attachment.attachmentId) {
+        attachmentIds.push(attachment.attachmentId)
+        continue
       }
 
-      // Upload selected images before sending the chat request
-      const attachmentIds = []
+      // New file: upload it first.
+      const file = attachment.file
 
-      for (const attachment of attachments) {
-        const file = attachment.file
-
-        if (!(file instanceof File)) {
-          throw new Error('An invalid image attachment was selected.')
-        }
-
-        const attachmentId = await uploadAttachment(file)
-        attachmentIds.push(attachmentId)
-      }
-
-      const requestBody = {
-        credentialId,
-        modelId,
-        message,
-        attachmentIds,
-      }
-
-      if (conversation?.persisted) {
-        requestBody.conversationId = conversation.id
-      }
-
-      const csrfHeaders = await getCsrfHeaders()
-
-      const response = await fetch(`${API_BASE}/api/chats`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...csrfHeaders,
-        },
-        body: JSON.stringify(requestBody),
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
+      if (!(file instanceof File)) {
         throw new Error(
-          data.message || data.error || 'Failed to send message.',
+          'An invalid file attachment was selected.',
         )
       }
 
-      const providerResponse = data.providerResponse || {}
+      const attachmentId = await uploadAttachment(file)
+      attachmentIds.push(attachmentId)
+    }
 
-      const conversationId =
-        data.conversationId ||
-        data.conversation?.id ||
-        conversation?.id
+    const requestBody = {
+      credentialId,
+      modelId,
+      message,
+      attachmentIds,
+    }
 
-      const savedConversation = {
-        ...conversation,
-        ...(data.conversation || {}),
-        id: conversationId,
-        title:
-          data.title ||
-          data.conversation?.title ||
-          conversation?.title ||
-          'New conversation',
-        subtitle: `${
-          credentials.find((item) => item.id === credentialId)?.providerName ||
-          'AI'
-        } · ${modelId}`,
-        persisted: true,
-      }
+    if (conversation?.persisted) {
+      requestBody.conversationId = conversation.id
+    }
 
-      return {
-        ...data,
-        attachmentIds,
-        conversation: savedConversation,
-        reply:
-          data.response ||
-          data.reply ||
-          data.content ||
-          providerResponse.content ||
-          '',
-        providerResponse,
-      }
-    },
-    [credentialId, modelId, credentials, uploadAttachment],
-  )
+    const csrfHeaders = await getCsrfHeaders()
+
+    const response = await fetch(`${API_BASE}/api/chats`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...csrfHeaders,
+      },
+      body: JSON.stringify(requestBody),
+    })
+
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(
+        data.message || data.error || 'Failed to send message.',
+      )
+    }
+
+    const providerResponse = data.providerResponse || {}
+
+    const conversationId =
+      data.conversationId ||
+      data.conversation?.id ||
+      conversation?.id
+
+    const savedConversation = {
+      ...conversation,
+      ...(data.conversation || {}),
+      id: conversationId,
+      title:
+        data.title ||
+        data.conversation?.title ||
+        conversation?.title ||
+        'New conversation',
+      subtitle: `${
+        credentials.find((item) => item.id === credentialId)?.providerName ||
+        'AI'
+      } · ${modelId}`,
+      persisted: true,
+    }
+
+    return {
+      ...data,
+      attachmentIds,
+      conversation: savedConversation,
+      reply:
+        data.response ||
+        data.reply ||
+        data.content ||
+        providerResponse.content ||
+        '',
+      providerResponse,
+    }
+  },
+  [credentialId, modelId, credentials, uploadAttachment],
+)
+
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-black text-white">

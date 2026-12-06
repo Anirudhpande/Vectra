@@ -32,7 +32,8 @@ public class Attachment {
             String originalFilename,
             String contentType,
             long size,
-            String storageKey
+            String storageKey,
+            Instant createdAt
     ){
         this.id = id;
         this.userId = userId;
@@ -41,6 +42,7 @@ public class Attachment {
         this.contentType = contentType;
         this.size = size;
         this.storageKey = storageKey;
+        this.createdAt = Instant.now();
     }
 
     public String getId() {

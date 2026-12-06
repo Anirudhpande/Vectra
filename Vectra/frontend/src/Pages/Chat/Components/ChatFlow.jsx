@@ -252,10 +252,41 @@ export const ChatFlow = ({
     setAttachments((previous) => [...previous, ...newAttachments])
   }
 
-  const handleRemoveAttachment = (localId) => {
-    const attachment = attachments.find((item) => item.localId === localId)
 
-    if (attachment) {
+  
+  const handleLibraryFilesSelected = (files) => {
+    const newAttachments = files
+      .filter((file) => {
+        const alreadyAdded = attachments.some(
+          (item) => item.attachmentId === file.id,
+        )
+
+        return !alreadyAdded
+      })
+      .slice(0, Math.max(0, 5 - attachments.length))
+      .map((file) => ({
+        localId: crypto.randomUUID(),
+        file: null,
+        originalFilename: file.originalFilename,
+        contentType: file.contentType,
+        size: file.size,
+        previewUrl: null,
+        status: 'selected',
+        attachmentId: file.id,
+      }))
+
+    setAttachments((previous) => [...previous, ...newAttachments])
+  }
+
+
+
+  
+  const handleRemoveAttachment = (localId) => {
+    const attachment = attachments.find(
+      (item) => item.localId === localId,
+    )
+
+    if (attachment?.previewUrl?.startsWith('blob:')) {
       URL.revokeObjectURL(attachment.previewUrl)
       previewUrlsRef.current.delete(attachment.previewUrl)
     }
@@ -264,6 +295,7 @@ export const ChatFlow = ({
       previous.filter((item) => item.localId !== localId),
     )
   }
+
 
   // Do not carry unsent files into a different conversation.
   useEffect(() => {
@@ -375,10 +407,11 @@ const handleSendMessage = async () => {
     content: text,
     time: getCurrentTime(),
     attachments: selectedAttachments.map((attachment) => ({
-      localId: attachment.localId,
-      previewUrl: attachment.previewUrl,
-      filename: attachment.file?.name,
-    })),
+    localId: attachment.localId,
+    previewUrl: attachment.previewUrl,
+    filename:
+      attachment.file?.name || attachment.originalFilename,
+  })),
     attachmentIds: [],
   }
 
@@ -686,10 +719,13 @@ const handleSendMessage = async () => {
           />
 
           <div className="flex items-end gap-3">
+           
             <AttachmentPicker
               onFilesSelected={handleFilesSelected}
+              onLibraryFilesSelected={handleLibraryFilesSelected}
               disabled={!conversation || isSending}
               currentCount={attachments.length}
+              attachmentsEndpoint={`${API_BASE}/api/attachments`}
             />
 
             <textarea
