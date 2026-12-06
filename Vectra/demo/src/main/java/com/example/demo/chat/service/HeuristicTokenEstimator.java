@@ -1,3 +1,4 @@
+
 package com.example.demo.chat.service;
 
 import com.example.demo.chat.model.Message;
@@ -13,9 +14,24 @@ public class HeuristicTokenEstimator implements TokenEstimator {
 
     @Override
     public long estimate(String model, List<Message> messages) {
+        return estimate(model, messages, 0);
+    }
+
+    @Override
+    public long estimate(
+            String model,
+            List<Message> messages,
+            long additionalCharacters
+    ) {
         if (messages == null) {
             throw new IllegalArgumentException(
                     "Messages cannot be null"
+            );
+        }
+
+        if (additionalCharacters < 0) {
+            throw new IllegalArgumentException(
+                    "Additional characters cannot be negative"
             );
         }
 
@@ -41,6 +57,15 @@ public class HeuristicTokenEstimator implements TokenEstimator {
                     contentTokens + MESSAGE_OVERHEAD_TOKENS
             );
         }
+
+        long documentTokens =
+                (additionalCharacters + CHARS_PER_TOKEN - 1)
+                        / CHARS_PER_TOKEN;
+
+        estimatedTokens = Math.addExact(
+                estimatedTokens,
+                documentTokens
+        );
 
         return Math.max(1, estimatedTokens);
     }

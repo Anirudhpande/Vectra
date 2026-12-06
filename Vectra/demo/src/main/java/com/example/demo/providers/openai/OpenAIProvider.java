@@ -65,9 +65,22 @@ public class OpenAIProvider implements Provider {
             throw new IllegalArgumentException("Model ID is required");
         }
 
+        String normalizedModelId = modelId.trim();
+
+        if (normalizedModelId.equals("gpt-4.1")
+                || normalizedModelId.startsWith("gpt-4.1-")) {
+
+            return new Modelnfo(
+                    "OpenAI",
+                    normalizedModelId,
+                    1_047_576L,
+                    32_768L
+            );
+        }
+
         return modelMetadataConfig.getFallbackModelInfo(
                 "OpenAI",
-                modelId
+                normalizedModelId
         );
     }
 
@@ -242,12 +255,6 @@ public class OpenAIProvider implements Provider {
         }
 
         json.add("input", input);
-        System.err.println("========== MULTIMODAL DEBUG ==========");
-        System.err.println("EXECUTING UPDATED OPENAI PROVIDER");
-        System.err.println("INPUT COUNT: " + input.size());
-        System.err.println("PAYLOAD: " + json);
-        System.err.println("======================================");
-
 
         String debugJson = json.toString()
                 .replaceAll(

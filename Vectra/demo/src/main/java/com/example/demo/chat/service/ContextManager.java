@@ -27,6 +27,14 @@ public class ContextManager {
             Modelnfo model,
             List<Message> messages
     ) throws Exception {
+        return calculateBudget(model, messages, 0);
+    }
+
+    public ContextBudget calculateBudget(
+            Modelnfo model,
+            List<Message> messages,
+            long additionalDocumentCharacters
+    ) throws Exception {
 
         if (model == null) {
             throw new IllegalArgumentException(
@@ -65,7 +73,8 @@ public class ContextManager {
         long estimatedInputTokens =
                 tokenEstimator.estimate(
                         model.getModelId(),
-                        messages
+                        messages,
+                        additionalDocumentCharacters
                 );
 
         if (estimatedInputTokens < 0) {

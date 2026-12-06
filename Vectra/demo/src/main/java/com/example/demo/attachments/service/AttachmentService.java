@@ -11,11 +11,47 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class AttachmentService {
 
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+    private static final Set<String> SUPPORTED_DOCUMENT_EXTENSIONS =
+            Set.of(
+                    "pdf",
+                    "docx",
+                    "xlsx",
+                    "txt",
+                    "md",
+                    "csv",
+                    "json",
+                    "xml",
+                    "yaml",
+                    "yml",
+                    "java",
+                    "py",
+                    "js",
+                    "jsx",
+                    "ts",
+                    "tsx",
+                    "html",
+                    "css",
+                    "sql",
+                    "c",
+                    "cpp",
+                    "h",
+                    "hpp",
+                    "cs",
+                    "go",
+                    "rs",
+                    "php",
+                    "sh",
+                    "properties",
+                    "log"
+            );
 
     private final AttachmentRepository repository;
     private final AttachmentStorage storage;
@@ -33,10 +69,16 @@ public class AttachmentService {
 
         validateFile(file);
 
+        String filename = file.getOriginalFilename();
+
+        String contentType = file.getContentType() != null
+                ? file.getContentType()
+                : "application/octet-stream";
+
         String storageKey = storage.store(
                 file.getInputStream(),
                 userId,
-                file.getOriginalFilename()
+                filename
         );
 
         try {
@@ -44,8 +86,8 @@ public class AttachmentService {
                     null,
                     userId,
                     null,
-                    file.getOriginalFilename(),
-                    file.getContentType(),
+                    filename,
+                    contentType,
                     file.getSize(),
                     storageKey
             );
@@ -84,7 +126,7 @@ public class AttachmentService {
                         "image/png",
                         "image/jpeg",
                         "image/webp"
-                ).contains(contentType.toLowerCase())) {
+                ).contains(contentType.toLowerCase(Locale.ROOT))) {
 
             throw new IllegalArgumentException(
                     "Unsupported generated image format"
@@ -157,22 +199,40 @@ public class AttachmentService {
     }
 
     private void validateFile(MultipartFile file) {
+
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("File is empty");
         }
 
         if (file.getSize() > MAX_FILE_SIZE) {
             throw new IllegalArgumentException(
-                    "File exceeds the 10mb limit"
+                    "File exceeds the 10MB limit"
             );
         }
 
         String contentType = file.getContentType();
 
-        if (contentType == null ||
-                !contentType.startsWith("image/")) {
+        // Preserve existing image upload support.
+        if (contentType != null &&
+                contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
+            return;
+        }
+
+        String filename = file.getOriginalFilename();
+
+        if (filename == null || !filename.contains(".")) {
             throw new IllegalArgumentException(
-                    "Only image files are supported"
+                    "Unsupported file type"
+            );
+        }
+
+        String extension = filename.substring(
+                filename.lastIndexOf('.') + 1
+        ).toLowerCase(Locale.ROOT);
+
+        if (!SUPPORTED_DOCUMENT_EXTENSIONS.contains(extension)) {
+            throw new IllegalArgumentException(
+                    "Unsupported file type: " + extension
             );
         }
     }

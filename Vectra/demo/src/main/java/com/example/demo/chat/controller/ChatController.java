@@ -34,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import com.example.demo.attachments.service.AttachmentResolver;
+import com.example.demo.attachments.service.DocumentExtractionService;
 
 @RestController
 public class ChatController {
@@ -48,6 +49,7 @@ public class ChatController {
     private final ConversationTitleService conversationTitleService;
     private final AttachmentService attachmentService;
     private final AttachmentResolver attachmentResolver;
+    private final DocumentExtractionService documentExtractionService;
 
     public ChatController(
             ConversationStore conversationStore,
@@ -56,7 +58,8 @@ public class ChatController {
             KeyService keyService,
             ConversationTitleService conversationTitleService,
             AttachmentService attachmentService,
-            AttachmentResolver attachmentResolver
+            AttachmentResolver attachmentResolver,
+            DocumentExtractionService documentExtractionService
     ) {
         this.conversationStore = conversationStore;
         this.contextManager = contextManager;
@@ -65,6 +68,7 @@ public class ChatController {
         this.conversationTitleService = conversationTitleService;
         this.attachmentService = attachmentService;
         this.attachmentResolver = attachmentResolver;
+        this.documentExtractionService = documentExtractionService;
     }
 
     @PostMapping("/api/chats")
@@ -134,6 +138,21 @@ public class ChatController {
             );
         }
 
+        log.info(
+                "Model metadata: provider={}, model={}, contextLimit={}, outputLimit={}",
+                model.getProvider(),
+                model.getModelId(),
+                model.getMaxContextTokens(),
+                model.getMaxOutputTokens()
+        );
+
+        log.warn("========== MODEL METADATA CHECK ==========");
+        log.warn("Provider: {}", model.getProvider());
+        log.warn("Model: {}", model.getModelId());
+        log.warn("Context limit: {}", model.getMaxContextTokens());
+        log.warn("Output limit: {}", model.getMaxOutputTokens());
+        log.warn("===========================================");
+
         ConversationStore.Conversation conversation =
                 findConversation(
                         request.getConversationId(),
@@ -157,7 +176,8 @@ public class ChatController {
                 request.getMessage(),
                 contextManager,
                 compactionService,
-                attachmentResolver
+                attachmentResolver,
+                documentExtractionService
         );
 
         ChatResponse chatResponse;
