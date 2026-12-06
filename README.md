@@ -1,20 +1,15 @@
-
 # Vectra
 
 **Bring your own API keys. Chat with any model. Keep your context.**
 
 Vectra is a BYOK (Bring Your Own Key) AI chat application that brings multiple AI providers under one roof.
 
-Connect your own API keys from OpenAI, Anthropic, Gemini, and Groq, choose the model you want, and start chatting. Vectra handles conversation history, context management, and model-specific token budgeting so you can focus on the conversation rather than the infrastructure behind it.
+Connect your own API keys from OpenAI, Anthropic, Gemini, and Groq, choose the model you want, and start chatting. Vectra handles conversation history, context management, multimodal attachments, and model-specific token budgeting so you can focus on the conversation rather than the infrastructure behind it.
 
 Your keys. Your bill. No markup.
 
-> **Status:** Pre-launch, under active development.
->
+> **Status:** Pre-launch, under active development.  
 > **Target Launch:** January 1, 2027.
-
-<!-- Add a screenshot or short demo GIF here. -->
-<!-- ![Vectra Demo](docs/demo.gif) -->
 
 ---
 
@@ -23,14 +18,36 @@ Your keys. Your bill. No markup.
 ### Multi-Provider Support
 - OpenAI, Anthropic, Gemini, and Groq behind a common provider interface.
 - Switch between different providers and models.
-- Retrieve models accessible through your registered API keys.
+- Retrieve models accessible through registered API keys.
 - Provider-specific integrations abstracted behind a unified chat architecture.
+- Provider-specific request and response handling.
 
 ### Bring Your Own Key (BYOK)
 - Connect your own API keys.
 - Manage credentials independently for each provider.
 - Select which registered key and model to use.
 - Pay AI providers directly without additional API markups.
+
+### Multimodal Conversations
+- Attach images to conversations.
+- Upload and work with PDF documents.
+- Process attachments as part of the conversation workflow.
+- Support multiple attachments in a single message.
+- Reuse previously uploaded files from the attachment library.
+- Preview images and PDF documents directly in the interface.
+
+### Image Generation
+- Generate images directly through Vectra.
+- Image generation integrations for OpenAI and Gemini.
+- Dedicated image generation service and provider abstraction.
+- Discover available image generation models.
+
+### Attachment Library
+- Centralized library for uploaded attachments.
+- Persistent attachment storage using MongoDB GridFS.
+- Upload, retrieve, preview, and delete attachments.
+- Reuse existing attachments across conversations.
+- User-scoped attachment access.
 
 ### Conversation Management
 - Create and manage multiple conversations.
@@ -59,10 +76,11 @@ Your keys. Your bill. No markup.
 Vectra is actively evolving. The following features are planned for upcoming releases.
 
 - [ ] **Conversation Import:** Import shared ChatGPT or Claude conversation links and continue those conversations using any supported model.
-- [ ] **Multimodal Chat:** Support images, documents, audio, and other file attachments.
+- [ ] **Audio Support:** Introduce audio input and output capabilities.
 - [ ] **Free-Tier Onboarding:** Guides for obtaining free Gemini and Groq API keys, along with a capped trial experience.
 - [ ] **Usage and Cost Tracking:** Track token consumption and estimated costs across providers.
 - [ ] **Pro Subscription:** Introduce paid plans and payment integration.
+- [ ] **Automatic Provider Fallback:** Automatically switch providers when a request fails.
 - [ ] **Improved Context Management:** Further optimize context preservation, summarization, and cross-model conversation continuity.
 
 ---
@@ -75,7 +93,9 @@ Vectra is actively evolving. The following features are planned for upcoming rel
 | Security | Spring Security, OAuth2 Client |
 | Frontend | React 19, Vite, React Router |
 | Database | MongoDB |
+| File Storage | MongoDB GridFS |
 | Data Access | Spring Data MongoDB |
+| PDF Rendering | PDF.js |
 | Authentication | Google and GitHub OAuth2 |
 | Session Management | Cookie-based sessions, CSRF protection |
 | Build Tool | Maven |
@@ -87,65 +107,73 @@ Vectra is actively evolving. The following features are planned for upcoming rel
 
 Vectra follows a modular provider architecture designed to make integrating new AI providers straightforward.
 
-The application consists of four major components:
+The application consists of six major components:
 
 1. **Authentication Layer:** Handles user identity, OAuth authentication, and session management.
 2. **Credential Management Layer:** Manages user-provided API keys and provider-specific credentials.
 3. **Provider Integration Layer:** Provides a unified interface for communicating with different AI providers.
 4. **Chat and Context Layer:** Handles conversations, message persistence, token estimation, context budgeting, and conversation compaction.
+5. **Attachment Layer:** Handles file uploads, attachment resolution, document extraction, and persistent storage.
+6. **Image Generation Layer:** Handles image generation requests through supported generation providers.
 
 ### Request Lifecycle
 
 ```text
-                  USER
-                    |
-                    v
-              React Frontend
-                    |
-                    v
-              Spring Boot API
-                    |
-          +---------+---------+
-          |                   |
-          v                   v
-    Authentication      Authorization
-          |                   |
-          +---------+---------+
-                    |
-                    v
-            Conversation Service
-                    |
-                    v
-              Context Manager
-                    |
-          +---------+---------+
-          |         |         |
-          v         v         v
-      Token     Context   Conversation
-    Estimation  Budgeting  Compaction
-                    |
-                    v
-           Provider Integration
-                    |
-          +---------+---------+---------+
-          |         |         |         |
-          v         v         v         v
-        OpenAI  Anthropic  Gemini     Groq
-          |         |         |         |
-          +---------+---------+---------+
-                    |
-                    v
-              AI Provider API
-                    |
-                    v
-             Response Processing
-                    |
-                    v
-             MongoDB Persistence
-                    |
-                    v
-              React Frontend
+                       USER
+                         |
+                         v
+                   React Frontend
+                         |
+                         v
+                   Spring Boot API
+                         |
+              +----------+----------+
+              |                     |
+              v                     v
+       Authentication        Authorization
+              |                     |
+              +----------+----------+
+                         |
+                         v
+                 Conversation Service
+                         |
+              +----------+----------+
+              |                     |
+              v                     v
+        Context Manager       Attachment Resolver
+              |                     |
+       +------+------+        +-----+------+
+       |      |      |        |            |
+       v      v      v        v            v
+     Token  Context Compaction Document  File Storage
+     Budget          Service   Extraction  (GridFS)
+       |      |      |
+       +------+------+
+              |
+              v
+       Provider Integration
+              |
+       +------+------+------+
+       |      |      |      |
+       v      v      v      v
+     OpenAI Anthropic Gemini Groq
+       |      |      |      |
+       +------+------+------+
+              |
+              v
+         AI Provider API
+              |
+              v
+       Response Processing
+              |
+              v
+       MongoDB Persistence
+              |
+              v
+         React Frontend
 ```
+
+Image generation follows a dedicated service and provider abstraction, with integrations for OpenAI and Gemini.
 
 The provider integration layer abstracts provider-specific API communication, allowing the chat system to work with multiple providers through a common interface.
 
@@ -177,61 +205,13 @@ Vectra follows a BYOK model: users bring their own API credentials and maintain 
 
 The application is designed around the following principles:
 
-- **User Isolation:** Credentials and conversations are scoped to their respective owners.
+- **User Isolation:** Credentials, conversations, and attachments are scoped to their respective owners.
 - **Credential Protection:** API keys are handled through a dedicated credential-management and encryption layer.
 - **Session Security:** Authentication uses cookie-based sessions with CSRF protection.
 - **No Shared API Billing:** Users connect their own provider accounts and pay providers directly.
 - **Minimal Exposure:** Provider credentials should never be exposed to the frontend or included in application logs.
 
 Security is an ongoing development priority, particularly around credential storage, encryption, key handling, and provider request execution.
-
----
-
-## Project Structure
-
-```text
-Vectra/
-│
-├── demo/                          # Spring Boot Backend
-│   └── src/main/java/com/example/demo/
-│       │
-│       ├── Auth/                  # Authentication and user resolution
-│       │
-│       ├── Chat/                  # Chat service and context management
-│       │   ├── Context Manager
-│       │   ├── Compaction
-│       │   └── Token Estimation
-│       │
-│       ├── Control/               # REST API controllers
-│       │
-│       ├── Model/                 # Entities and DTOs
-│       │
-│       ├── Repository/            # MongoDB repositories
-│       │
-│       ├── Security/              # Security configuration and encryption
-│       │
-│       └── Service/               # Business logic and provider services
-│           └── Providers/
-│               ├── OpenAI
-│               ├── Anthropic
-│               ├── Gemini
-│               └── Groq
-│
-└── frontend/                      # React + Vite Frontend
-    └── src/
-        │
-        ├── Pages/                 # Application pages
-        │   ├── Home
-        │   ├── Login
-        │   ├── Chat
-        │   ├── Credentials
-        │   ├── Models
-        │   └── Account
-        │
-        ├── Components/            # Reusable UI components
-        │
-        └── context/               # Authentication context
-```
 
 ---
 
@@ -277,11 +257,13 @@ This file is gitignored and should not be committed.
 Configure your OAuth redirect URIs:
 
 **Google:**
+
 ```text
 http://localhost:8080/login/oauth2/code/google
 ```
 
 **GitHub:**
+
 ```text
 http://localhost:8080/login/oauth2/code/github
 ```
@@ -351,10 +333,15 @@ State-changing requests require a CSRF token obtained from `GET /api/csrf`.
 | `GET` | `/api/chats` | List conversations |
 | `GET` | `/api/chats/{conversationId}/messages` | Retrieve conversation messages |
 | `DELETE` | `/api/chats/{conversationId}` | Delete a conversation |
+| `POST` | `/api/attachments` | Upload an attachment |
+| `GET` | `/api/attachments` | List user attachments |
+| `GET` | `/api/attachments/{attachmentId}` | Retrieve attachment metadata |
+| `GET` | `/api/attachments/{attachmentId}/content` | Retrieve attachment content |
+| `DELETE` | `/api/attachments/{attachmentId}` | Delete an attachment |
 
 Resources are always retrieved using both the resource ID and its owner.
 
-This ensures that one user cannot access another user's credentials or conversations.
+This ensures that one user cannot access another user's credentials, conversations, or attachments.
 
 ---
 
@@ -385,8 +372,13 @@ Vectra is under active development.
 | Conversation History | Implemented |
 | Context Management | Implemented |
 | Automatic Conversation Compaction | Implemented |
-| Multimodal Chat | Planned |
+| Image Attachments | Implemented |
+| PDF Attachments | Implemented |
+| Attachment Library | Implemented |
+| Document Extraction | Implemented |
+| Image Generation | Implemented |
 | Conversation Import | Planned |
+| Audio Support | Planned |
 | Automatic Provider Fallback | Planned |
 | Usage and Cost Analytics | Planned |
 | Subscription and Billing | Planned |
@@ -405,7 +397,7 @@ The primary focus before launch is:
 - Improving reliability across provider integrations.
 - Strengthening credential security.
 - Implementing automatic provider fallback.
-- Introducing multimodal capabilities.
+- Expanding multimodal capabilities.
 - Improving onboarding and user experience.
 - Introducing usage visibility and cost analytics.
 
@@ -433,8 +425,12 @@ A license will be added before the public release.
 
 <p align="center">
   **Vectra**
+
   <br/>
+
   Bring your own keys. Keep your context.
+
   <br/><br/>
+
   Built with curiosity, Java, React, and a lot of coffee.
 </p>
