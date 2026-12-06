@@ -22,6 +22,9 @@ import {
   formatFileSize,
 } from './attachmentutilities'
 
+import * as pdfjsLib from 'pdfjs-dist'
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+
 const getExtension = (filename = '') =>
   filename.split('.').pop()?.toLowerCase()
 
@@ -70,6 +73,98 @@ const AttachmentPicker = ({
   const [sortOrder, setSortOrder] = useState('newest')
 
   const remainingSlots = MAX_ATTACHMENTS - currentCount
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+
+const PdfThumbnail = ({ url, previewHeight = 180 }) => {
+  const canvasRef = useRef(null)
+  const [status, setStatus] = useState('loading')
+
+  useEffect(() => {
+    let cancelled = false
+    let loadingTask = null
+    let renderTask = null
+
+    const render = async () => {
+      try {
+        setStatus('loading')
+
+        const response = await fetch(url, { credentials: 'include' })
+        if (!response.ok) throw new Error('PDF fetch failed')
+
+        const bytes = await response.arrayBuffer()
+        if (cancelled) return
+
+        loadingTask = pdfjsLib.getDocument({
+          data: new Uint8Array(bytes),
+        })
+
+        const pdfDocument = await loadingTask.promise
+        if (cancelled) return
+
+        const page = await pdfDocument.getPage(1)
+        if (cancelled) return
+
+        const canvas = canvasRef.current
+        if (!canvas) return
+
+        const original = page.getViewport({ scale: 1 })
+        const scale = Math.min(
+          280 / original.width,
+          previewHeight / original.height,
+          1.5,
+        )
+
+        const viewport = page.getViewport({ scale })
+        const ratio = Math.min(window.devicePixelRatio || 1, 2)
+
+        canvas.width = Math.floor(viewport.width * ratio)
+        canvas.height = Math.floor(viewport.height * ratio)
+
+        renderTask = page.render({
+          canvasContext: canvas.getContext('2d'),
+          viewport,
+          transform: ratio !== 1
+            ? [ratio, 0, 0, ratio, 0, 0]
+            : null,
+          background: '#ffffff',
+        })
+
+        await renderTask.promise
+        if (!cancelled) setStatus('ready')
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Mini library PDF preview failed:', error)
+          setStatus('error')
+        }
+      }
+    }
+
+    render()
+
+    return () => {
+      cancelled = true
+      renderTask?.cancel()
+      loadingTask?.destroy().catch(() => {})
+    }
+  }, [url, previewHeight])
+
+  return (
+    <div className="flex items-center justify-center bg-white overflow-hidden">
+      {status === 'loading' && (
+        <span className="text-xs text-gray-500">Loading preview...</span>
+      )}
+
+      {status === 'error' && (
+        <span className="text-xs text-gray-500">Preview unavailable</span>
+      )}
+
+      <canvas
+        ref={canvasRef}
+        className={status === 'ready' ? 'block max-w-full h-auto' : 'hidden'}
+      />
+    </div>
+  )
+}
 
   const loadLibrary = async () => {
     setLibraryLoading(true)
@@ -347,29 +442,36 @@ const AttachmentPicker = ({
                       }`}
                     >
                       {/* THUMBNAIL */}
-                      <div className="relative flex aspect-[5/3] items-center justify-center overflow-hidden bg-white/[0.035]">
-                        {isImage ? (
-                          <img
-                            src={`${attachmentsEndpoint}/${encodeURIComponent(file.id)}/content`}
-                            alt={file.originalFilename}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                          />
-                        ) : (
-                          <Icon size={38} className="text-white/40" />
-                        )}
+                      
+                        <div className="relative flex aspect-[5/3] items-center justify-center overflow-hidden bg-white/[0.035]">
+                          {isImage ? (
+                            <img
+                              src={`${attachmentsEndpoint}/${encodeURIComponent(file.id)}/content`}
+                              alt={file.originalFilename}
+                              loading="lazy"
+                              className="h-full w-full object-contain"
+                            />
+                          ) : file.contentType === 'application/pdf' ? (
+                            <PdfThumbnail
+                              url={`${attachmentsEndpoint}/${encodeURIComponent(file.id)}/content`}
+                              filename={file.originalFilename}
+                              previewHeight={160}
+                            />
+                          ) : (
+                            <Icon size={38} className="text-white/40" />
+                          )}
 
-                        {/* SELECTION INDICATOR */}
-                        <div
-                          className={`absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition ${
-                            selected
-                              ? 'border-white bg-white text-black'
-                              : 'border-white/40 bg-black/50 text-transparent'
-                          }`}
-                        >
-                          <Check size={14} />
+                          <div
+                            className={`absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+                              selected
+                                ? 'border-white bg-white text-black'
+                                : 'border-white/40 bg-black/50 text-transparent'
+                            }`}
+                          >
+                            <Check size={14} />
+                          </div>
                         </div>
-                      </div>
+
 
                       {/* DETAILS */}
                       <div className="min-w-0 p-3">

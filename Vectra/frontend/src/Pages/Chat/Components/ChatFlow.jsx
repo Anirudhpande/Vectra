@@ -408,9 +408,13 @@ const handleSendMessage = async () => {
     time: getCurrentTime(),
     attachments: selectedAttachments.map((attachment) => ({
     localId: attachment.localId,
+    attachmentId: attachment.attachmentId,
     previewUrl: attachment.previewUrl,
     filename:
       attachment.file?.name || attachment.originalFilename,
+    originalFilename: attachment.originalFilename,
+    contentType: attachment.file?.type || attachment.contentType,
+    size: attachment.file?.size || attachment.size,
   })),
     attachmentIds: [],
   }

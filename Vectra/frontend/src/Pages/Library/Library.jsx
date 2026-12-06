@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import {
   Images,
   Search,
@@ -19,6 +19,9 @@ import {
 
 import { API_BASE } from '../../config'
 import { getCsrfHeaders } from '../../lib/csrf'
+
+import * as pdfjsLib from 'pdfjs-dist'
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 const getFileIcon = (contentType = '', filename = '') => {
   const extension = filename.split('.').pop()?.toLowerCase()
@@ -65,6 +68,112 @@ const formatDate = (date) => {
     year: 'numeric',
   })
 }
+
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+
+const PdfThumbnail = ({ url, filename, previewHeight = 280 }) => {
+  const canvasRef = useRef(null)
+  const [status, setStatus] = useState('loading')
+
+  useEffect(() => {
+  let cancelled = false
+  let loadingTask = null
+  let renderTask = null
+
+  const render = async () => {
+    try {
+      setStatus('loading')
+
+      const response = await fetch(url, { credentials: 'include' })
+      if (!response.ok) throw new Error('PDF fetch failed')
+
+      const bytes = await response.arrayBuffer()
+      if (cancelled) return
+
+      loadingTask = pdfjsLib.getDocument({
+        data: new Uint8Array(bytes),
+      })
+
+      const pdfDocument = await loadingTask.promise
+      if (cancelled) return
+
+      const page = await pdfDocument.getPage(1)
+      if (cancelled) return
+
+      const canvas = canvasRef.current
+      if (!canvas) return
+
+      const original = page.getViewport({ scale: 1 })
+
+      const scale = Math.min(
+        280 / original.width,
+        previewHeight / original.height,
+        1.5,
+      )
+
+      const viewport = page.getViewport({ scale })
+      const ratio = Math.min(window.devicePixelRatio || 1, 2)
+
+      canvas.width = Math.floor(viewport.width * ratio)
+      canvas.height = Math.floor(viewport.height * ratio)
+
+      renderTask = page.render({
+        canvasContext: canvas.getContext('2d'),
+        viewport,
+        transform: ratio !== 1
+          ? [ratio, 0, 0, ratio, 0, 0]
+          : null,
+        background: '#ffffff',
+      })
+
+      await renderTask.promise
+
+      if (!cancelled) setStatus('ready')
+    } catch (error) {
+      if (!cancelled) {
+        console.error('Library PDF preview failed:', error)
+        setStatus('error')
+      }
+    }
+  }
+
+  render()
+
+  return () => {
+    cancelled = true
+
+    renderTask?.cancel()
+
+    if (loadingTask) {
+      loadingTask.destroy().catch(() => {})
+    }
+  }
+}, [url, previewHeight])
+
+  return (
+    <div className="flex h-full w-full items-center justify-center overflow-hidden bg-[#242424]">
+      <canvas
+        ref={canvasRef}
+        aria-label={`First page of ${filename}`}
+        className={status === 'ready'
+          ? 'max-h-full max-w-full object-contain shadow-lg'
+          : 'hidden'}
+      />
+
+      {status === 'loading' && (
+        <span className="text-[10px] text-white/40">
+          Loading preview...
+        </span>
+      )}
+
+      {status === 'error' && (
+        <FileText size={38} className="text-white/40" />
+      )}
+    </div>
+  )
+}
+
 
 const Library = () => {
   const [attachments, setAttachments] = useState([])
@@ -309,6 +418,7 @@ const Library = () => {
                   className="group overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.025] transition hover:border-white/20"
                 >
                   {/* FILE THUMBNAIL */}
+                  
                   {isImage ? (
                     <button
                       type="button"
@@ -320,9 +430,22 @@ const Library = () => {
                         src={getContentUrl(item.id)}
                         alt={item.originalFilename}
                         loading="lazy"
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        className="h-full w-full object-contain transition duration-300 group-hover:scale-105"
                       />
                     </button>
+                  ) : item.contentType === 'application/pdf' ? (
+                    <a
+                      href={getContentUrl(item.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block aspect-square w-full overflow-hidden"
+                      title="Open PDF"
+                    >
+                      <PdfThumbnail
+                        url={getContentUrl(item.id)}
+                        filename={item.originalFilename}
+                      />
+                    </a>
                   ) : (
                     <a
                       href={getContentUrl(item.id)}
@@ -337,6 +460,7 @@ const Library = () => {
                       </span>
                     </a>
                   )}
+
 
                   {/* FILE DETAILS */}
                   <div className="flex items-center justify-between gap-1 p-3">
