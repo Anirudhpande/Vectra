@@ -25,21 +25,41 @@ public class CompactionService {
             Summarizer summarizer
     ) throws Exception {
 
-        if (conversation == null) {
-            throw new IllegalArgumentException(
-                    "Conversation is required"
-            );
-        }
+        List<StoredMessage> pending =
+                conversation.getUncompactedStoredMessages();
 
-        if (modelId == null || modelId.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Model ID is required"
-            );
-        }
+        List<Message> messages = pending.stream()
+                .map(stored -> new Message(
+                        stored.getRole(),
+                        stored.getContent()
+                ))
+                .toList();
 
-        if (summarizer == null) {
+        return compact(
+                conversation,
+                modelId,
+                targetRecentTokens,
+                availableInputTokens,
+                summarizer,
+                messages
+        );
+    }
+
+    public boolean compact(
+            ConversationStore.Conversation conversation,
+            String modelId,
+            long targetRecentTokens,
+            long availableInputTokens,
+            Summarizer summarizer,
+            List<Message> enrichedMessages
+    ) throws Exception {
+
+        if (conversation == null
+                || modelId == null || modelId.isBlank()
+                || summarizer == null
+                || enrichedMessages == null) {
             throw new IllegalArgumentException(
-                    "Summarizer is required"
+                    "Invalid compaction arguments"
             );
         }
 
@@ -49,51 +69,49 @@ public class CompactionService {
             );
         }
 
-        List<StoredMessage> pendingMessages =
+        List<StoredMessage> pending =
                 conversation.getUncompactedStoredMessages();
 
-        if (pendingMessages == null || pendingMessages.size() < 2) {
+        if (pending == null || pending.size() < 2) {
             return false;
         }
 
-        List<Message> messages = pendingMessages.stream()
-                .map(stored -> new Message(
-                        stored.getRole(),
-                        stored.getContent()
-                ))
-                .toList();
+        if (enrichedMessages.size() != pending.size()) {
+            throw new IllegalArgumentException(
+                    "Enriched messages must match uncompacted messages"
+            );
+        }
 
-        // First try the preferred recent-message budget.
         int splitIndex = findSplitIndex(
-                messages,
+                enrichedMessages,
                 modelId,
                 targetRecentTokens
         );
 
-        // If that fails, allow a larger recent suffix up to the
-        // complete available input budget.
         if (splitIndex <= 0) {
             splitIndex = findSplitIndex(
-                    messages,
+                    enrichedMessages,
                     modelId,
                     availableInputTokens
             );
         }
 
         if (splitIndex <= 0) {
-            // Even the newest message cannot fit within the available
-            // input budget. Summarizing older messages won't fix that.
             return false;
         }
 
         List<Message> messagesToCompact =
-                new ArrayList<>(messages.subList(0, splitIndex));
+                new ArrayList<>(
+                        enrichedMessages.subList(0, splitIndex)
+                );
 
         List<Message> recentMessages =
-                new ArrayList<>(messages.subList(
-                        splitIndex,
-                        messages.size()
-                ));
+                new ArrayList<>(
+                        enrichedMessages.subList(
+                                splitIndex,
+                                enrichedMessages.size()
+                        )
+                );
 
         String summary = summarizer.summarize(
                 conversation.getSummary(),
@@ -112,29 +130,12 @@ public class CompactionService {
         );
 
         long compactedThroughSequence =
-                pendingMessages.get(splitIndex - 1).getSequence();
+                pending.get(splitIndex - 1).getSequence();
 
         conversation.replaceWithCompactedContext(
                 summary,
                 compactedThroughSequence
         );
-
-        // Verify the actual persisted context before reporting success.
-        List<Message> compactedContext =
-                conversation.getMessagesWithSummary();
-
-        long estimatedTokens =
-                tokenEstimator.estimate(modelId, compactedContext);
-
-        if (estimatedTokens > availableInputTokens) {
-            throw new ContextLimitExceededException(
-                    "Compacted context still exceeds the input budget. "
-                            + "Estimated input tokens: "
-                            + estimatedTokens
-                            + ", available input tokens: "
-                            + availableInputTokens
-            );
-        }
 
         return true;
     }
@@ -145,21 +146,13 @@ public class CompactionService {
             long targetRecentTokens
     ) throws Exception {
 
-        if (messages == null || messages.size() < 2) {
-            return 0;
-        }
-
-        // Start at index 1 so at least one message is compacted
-        // and at least one recent message is retained.
         for (int index = 1; index < messages.size(); index++) {
 
-            List<Message> recentMessages =
+            List<Message> recent =
                     messages.subList(index, messages.size());
 
-            long estimatedTokens =
-                    tokenEstimator.estimate(modelId, recentMessages);
-
-            if (estimatedTokens <= targetRecentTokens) {
+            if (tokenEstimator.estimate(modelId, recent)
+                    <= targetRecentTokens) {
                 return index;
             }
         }
@@ -176,7 +169,6 @@ public class CompactionService {
 
         String candidate = summary == null ? "" : summary;
 
-        // First check whether the recent messages themselves fit.
         long recentTokens = tokenEstimator.estimate(
                 modelId,
                 recentMessages
@@ -184,11 +176,7 @@ public class CompactionService {
 
         if (recentTokens > availableInputTokens) {
             throw new ContextLimitExceededException(
-                    "Recent messages alone exceed the available input "
-                            + "budget. Estimated tokens: "
-                            + recentTokens
-                            + ", available input tokens: "
-                            + availableInputTokens
+                    "Recent messages exceed the available input budget"
             );
         }
 
@@ -200,18 +188,14 @@ public class CompactionService {
 
             if (candidate.isEmpty()) {
                 throw new ContextLimitExceededException(
-                        "Recent messages and the required context "
-                                + "overhead exceed the input budget"
+                        "Recent messages exceed the input budget"
                 );
             }
 
-            // Reduce the summary gradually rather than repeatedly
-            // cutting it in half and potentially losing all useful detail.
-            int newLength = Math.max(0, candidate.length() * 3 / 4);
-
-            if (newLength >= candidate.length()) {
-                newLength = candidate.length() - 1;
-            }
+            int newLength = Math.max(
+                    0,
+                    candidate.length() * 3 / 4
+            );
 
             candidate = candidate.substring(0, newLength);
         }

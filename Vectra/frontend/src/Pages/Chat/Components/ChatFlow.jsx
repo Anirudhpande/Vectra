@@ -12,6 +12,9 @@ import { API_BASE } from '../../../config'
 import ReactMarkdown from 'react-markdown'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
+import AttachmentPicker from './Attachments/AttachmentPicker'
+import AttachmentPreview from './Attachments/AttachmentPreview'
+import MessageAttachments from './Attachments/MessageAttachments'
 
 const getCurrentTime = () =>
   new Date().toLocaleTimeString('en-IN', {
@@ -226,6 +229,89 @@ export const ChatFlow = ({
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
 
+  // Selected files remain local to ChatFlow until the upload step is implemented.
+  const [attachments, setAttachments] = useState([])
+  const previewUrlsRef = useRef(new Set())
+
+  const handleFilesSelected = (files) => {
+    const selectedFiles = Array.from(files || [])
+
+    const newAttachments = selectedFiles.map((file) => {
+      const previewUrl = URL.createObjectURL(file)
+      previewUrlsRef.current.add(previewUrl)
+
+      return {
+        localId: crypto.randomUUID(),
+        file,
+        previewUrl,
+        status: 'selected',
+        attachmentId: null,
+      }
+    })
+
+    setAttachments((previous) => [...previous, ...newAttachments])
+  }
+
+
+  
+  const handleLibraryFilesSelected = (files) => {
+    const newAttachments = files
+      .filter((file) => {
+        const alreadyAdded = attachments.some(
+          (item) => item.attachmentId === file.id,
+        )
+
+        return !alreadyAdded
+      })
+      .slice(0, Math.max(0, 5 - attachments.length))
+      .map((file) => ({
+        localId: crypto.randomUUID(),
+        file: null,
+        originalFilename: file.originalFilename,
+        contentType: file.contentType,
+        size: file.size,
+        previewUrl: null,
+        status: 'selected',
+        attachmentId: file.id,
+      }))
+
+    setAttachments((previous) => [...previous, ...newAttachments])
+  }
+
+
+
+  
+  const handleRemoveAttachment = (localId) => {
+    const attachment = attachments.find(
+      (item) => item.localId === localId,
+    )
+
+    if (attachment?.previewUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(attachment.previewUrl)
+      previewUrlsRef.current.delete(attachment.previewUrl)
+    }
+
+    setAttachments((previous) =>
+      previous.filter((item) => item.localId !== localId),
+    )
+  }
+
+
+  // Do not carry unsent files into a different conversation.
+  useEffect(() => {
+    previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+    previewUrlsRef.current.clear()
+    setAttachments([])
+  }, [conversation?.id])
+
+  // Release any remaining object URLs when ChatFlow unmounts.
+  useEffect(() => {
+    return () => {
+      previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+      previewUrlsRef.current.clear()
+    }
+  }, [])
+
   useEffect(() => {
     setError('')
     setUsage(null)
@@ -258,10 +344,11 @@ export const ChatFlow = ({
 
         setMessages(
           (Array.isArray(data) ? data : []).map((message, index) => ({
-            id: `${conversation.id}-${index}`,
-            role: message.role,
-            content: message.content,
-            time: '',
+          id: `$DIL1-$DIL2`,
+          role: message.role,
+          content: message.content,
+          attachmentIds: message.attachmentIds || [],
+          time: '',
           })),
         )
       } catch (err) {
@@ -296,79 +383,123 @@ export const ChatFlow = ({
     element.style.height = `${Math.min(element.scrollHeight, 160)}px`
   }, [draft])
 
-  const handleSendMessage = async () => {
-    const text = draft.trim()
+  
 
-    if (!text || !conversation || isSending) return
+const handleSendMessage = async () => {
+  const text = draft.trim()
 
-    if (!credentialId || !modelId) {
-      setError('Select an API credential and model first.')
-      return
-    }
-
-    const originalConversation = conversation
-
-    const userMessage = {
-      id: `${Date.now()}-user`,
-      role: 'user',
-      content: text,
-      time: getCurrentTime(),
-    }
-
-    setMessages((previous) => [...previous, userMessage])
-    setDraft('')
-    setError('')
-    setIsSending(true)
-
-    try {
-      const result = await onSendMessage(text, originalConversation)
-
-      const savedConversation = result?.conversation
-
-      if (savedConversation) {
-        onConversationSaved?.(savedConversation)
-      }
-
-      const reply =
-        typeof result === 'string'
-          ? result
-          : result?.reply ?? result?.content ?? ''
-
-      if (typeof reply !== 'string' || !reply.trim()) {
-        throw new Error('The provider returned an empty response.')
-      }
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: `${Date.now()}-assistant`,
-          role: 'assistant',
-          content: reply,
-          time: getCurrentTime(),
-        },
-      ])
-
-      if (result?.providerResponse?.usage) {
-        setUsage(result.providerResponse.usage)
-      }
-    } catch (err) {
-      setMessages((previous) =>
-        previous.filter((message) => message.id !== userMessage.id),
-      )
-
-      setError(err.message || 'Message could not be sent. Please try again.')
-    } finally {
-      setIsSending(false)
-    }
+  if ((!text && attachments.length === 0) || !conversation || isSending) {
+    return
   }
+
+  if (!credentialId || !modelId) {
+    setError('Select an API credential and model first.')
+    return
+  }
+
+  // Capture everything before clearing the composer
+  const originalConversation = conversation
+  const selectedAttachments = [...attachments]
+
+  const userMessage = {
+    id: `${Date.now()}-user`,
+    role: 'user',
+    content: text,
+    time: getCurrentTime(),
+    attachments: selectedAttachments.map((attachment) => ({
+    localId: attachment.localId,
+    attachmentId: attachment.attachmentId,
+    previewUrl: attachment.previewUrl,
+    filename:
+      attachment.file?.name || attachment.originalFilename,
+    originalFilename: attachment.originalFilename,
+    contentType: attachment.file?.type || attachment.contentType,
+    size: attachment.file?.size || attachment.size,
+  })),
+    attachmentIds: [],
+  }
+
+  // Update UI immediately
+  setMessages((previous) => [...previous, userMessage])
+  setDraft('')
+  setAttachments([])
+  setError('')
+  setIsSending(true)
+
+  try {
+    const result = await onSendMessage(
+      text,
+      originalConversation,
+      selectedAttachments,
+    )
+
+    // Update the sent message with persisted attachment IDs
+    setMessages((previous) =>
+      previous.map((message) =>
+        message.id === userMessage.id
+          ? {
+              ...message,
+              attachmentIds: result?.attachmentIds || [],
+            }
+          : message,
+      ),
+    )
+
+    if (result?.conversation) {
+      onConversationSaved?.(result.conversation)
+    }
+
+    const reply =
+      typeof result === 'string'
+        ? result
+        : result?.reply ?? result?.content ?? ''
+
+    if (typeof reply !== 'string' || !reply.trim()) {
+      throw new Error('The provider returned an empty response.')
+    }
+
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: `${Date.now()}-assistant`,
+        role: 'assistant',
+        content: reply,
+        time: getCurrentTime(),
+      },
+    ])
+
+    if (result?.providerResponse?.usage) {
+      setUsage(result.providerResponse.usage)
+    }
+  } catch (err) {
+    setMessages((previous) =>
+      previous.filter((message) => message.id !== userMessage.id),
+    )
+
+    // Restore attachments if the request fails
+    setAttachments((previous) => [
+      ...selectedAttachments,
+      ...previous,
+    ])
+
+    setDraft(text)
+    setError(err.message || 'Message could not be sent. Please try again.')
+  } finally {
+    setIsSending(false)
+  }
+}
+
+
 
   const handleKeyDown = (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault()
-      handleSendMessage()
-    }
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    handleSendMessage()
   }
+}
 
+
+  
   const currentCredential = credentials.find(
     (credential) => credential.id === credentialId,
   )
@@ -523,17 +654,26 @@ export const ChatFlow = ({
                   </div>
                 )}
 
-                <div
+               <div
                   className={`max-w-[92%] break-words sm:max-w-[82%] lg:max-w-[75%] ${
                     isUser
                       ? 'rounded-2xl rounded-br-sm bg-white px-4 py-3 text-black'
                       : 'min-w-0 text-white/80'
                   }`}
                 >
+                  {isUser && (
+                    <MessageAttachments
+                      attachmentIds={message.attachmentIds || []}
+                      previewAttachments={message.attachments || []}
+                    />
+                  )}
+
                   {isUser ? (
-                    <p className="whitespace-pre-wrap text-sm leading-6">
-                      {message.content}
-                    </p>
+                    message.content && (
+                      <p className="whitespace-pre-wrap text-sm leading-6">
+                        {message.content}
+                      </p>
+                    )
                   ) : (
                     <AssistantMessage content={message.content} />
                   )}
@@ -577,7 +717,21 @@ export const ChatFlow = ({
         <UsageDisplay usage={usage} />
 
         <div className="rounded-xl border border-white/[0.12] bg-[#0B0B0B] px-4 py-3 transition focus-within:border-white/30">
+          <AttachmentPreview
+            attachments={attachments}
+            onRemove={handleRemoveAttachment}
+          />
+
           <div className="flex items-end gap-3">
+           
+            <AttachmentPicker
+              onFilesSelected={handleFilesSelected}
+              onLibraryFilesSelected={handleLibraryFilesSelected}
+              disabled={!conversation || isSending}
+              currentCount={attachments.length}
+              attachmentsEndpoint={`${API_BASE}/api/attachments`}
+            />
+
             <textarea
               ref={textareaRef}
               rows={1}
@@ -598,7 +752,11 @@ export const ChatFlow = ({
             <button
               type="button"
               onClick={handleSendMessage}
-              disabled={!conversation || !draft.trim() || isSending}
+              disabled={
+                !conversation ||
+                 (!draft.trim() && attachments.length === 0) ||
+                 isSending
+}
               aria-label="Send message"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-black transition hover:bg-white/85 active:scale-95 disabled:cursor-not-allowed disabled:opacity-25"
             >

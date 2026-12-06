@@ -22,6 +22,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import com.example.demo.providers.core.ProviderMessage;
+import java.util.Base64;
 
 @Component
 public class GroqProvider implements Provider {
@@ -155,6 +157,183 @@ public class GroqProvider implements Provider {
                         + "available to this API key"
         );
     }
+
+    @Override
+    public ProviderResponse sendMultimodalRequest(
+            API api,
+            String selectedModel,
+            List<ProviderMessage> messages
+    ) throws Exception {
+
+        if (api == null) {
+            throw new IllegalArgumentException(
+                    "Groq API credential is required"
+            );
+        }
+
+        if (selectedModel == null || selectedModel.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Groq model ID is required"
+            );
+        }
+
+        if (messages == null || messages.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "At least one message is required"
+            );
+        }
+
+        Modelnfo modelInfo = getModelInfo(api, selectedModel);
+
+        JsonObject payload = new JsonObject();
+        payload.addProperty("model", selectedModel);
+        payload.addProperty(
+                "max_completion_tokens",
+                modelInfo.getMaxOutputTokens()
+        );
+
+        JsonArray chatMessages = new JsonArray();
+
+        for (ProviderMessage message : messages) {
+
+            if (message == null) {
+                throw new IllegalArgumentException(
+                        "Messages cannot contain null entries"
+                );
+            }
+
+            String role = message.role();
+
+            if (!List.of("system", "user", "assistant").contains(role)) {
+                throw new IllegalArgumentException(
+                        "Unsupported Groq message role: " + role
+                );
+            }
+
+            JsonObject chatMessage = new JsonObject();
+            chatMessage.addProperty("role", role);
+
+            // System and assistant messages remain plain text.
+            if (!"user".equals(role)) {
+
+                StringBuilder text = new StringBuilder();
+
+                for (ProviderMessage.ContentPart part : message.content()) {
+
+                    if (part instanceof ProviderMessage.TextPart textPart) {
+                        text.append(textPart.text());
+                    } else {
+                        throw new IllegalArgumentException(
+                                "Images are only supported in user messages"
+                        );
+                    }
+                }
+
+                chatMessage.addProperty("content", text.toString());
+
+            } else {
+
+                JsonArray content = new JsonArray();
+
+                for (ProviderMessage.ContentPart part : message.content()) {
+
+                    if (part instanceof ProviderMessage.TextPart textPart) {
+
+                        JsonObject text = new JsonObject();
+                        text.addProperty("type", "text");
+                        text.addProperty("text", textPart.text());
+
+                        content.add(text);
+
+                    } else if (part instanceof ProviderMessage.ImagePart imagePart) {
+
+                        String mediaType = imagePart.mediaType().toLowerCase();
+
+                        if (!List.of(
+                                "image/jpeg",
+                                "image/png",
+                                "image/webp"
+                        ).contains(mediaType)) {
+                            throw new IllegalArgumentException(
+                                    "Unsupported Groq image format: " + mediaType
+                            );
+                        }
+
+                        String base64 = Base64.getEncoder()
+                                .encodeToString(imagePart.data());
+
+                        String dataUrl = "data:"
+                                + mediaType
+                                + ";base64,"
+                                + base64;
+
+                        JsonObject imageUrl = new JsonObject();
+                        imageUrl.addProperty("url", dataUrl);
+
+                        JsonObject image = new JsonObject();
+                        image.addProperty("type", "image_url");
+                        image.add("image_url", imageUrl);
+
+                        content.add(image);
+                    }
+                }
+
+                if (content.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "User message cannot have empty content"
+                    );
+                }
+
+                chatMessage.add("content", content);
+            }
+
+            chatMessages.add(chatMessage);
+        }
+
+        if (chatMessages.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No valid messages were provided"
+            );
+        }
+
+        payload.add("messages", chatMessages);
+
+        long imageCount = messages.stream()
+                .flatMap(message -> message.content().stream())
+                .filter(part -> part instanceof ProviderMessage.ImagePart)
+                .count();
+
+        if (imageCount > 3) {
+            throw new IllegalArgumentException(
+                    "This Groq model supports up to 3 images per request. "
+                            + "Please remove some images."
+            );
+        }
+
+        HttpRequest request = requestBuilder(
+                api,
+                BASE_URL + "/chat/completions"
+        )
+                .header("Content-Type", "application/json")
+                .POST(
+                        HttpRequest.BodyPublishers.ofString(
+                                payload.toString()
+                        )
+                )
+                .build();
+
+        HttpResponse<String> response = execute(request);
+
+        ensureSuccessful(response, "Groq multimodal request failed");
+
+        return parseResponse(response.body());
+    }
+
+    @Override
+    public int getMaxImagesPerRequest(String selectedModel) {
+        return 3;
+    }
+
 
     @Override
     public ProviderResponse sendRequest() {

@@ -1,6 +1,7 @@
 
 package com.example.demo.chat.controller;
 
+import com.example.demo.attachments.service.AttachmentService;
 import com.example.demo.chat.model.ConversationSummary;
 import com.example.demo.chat.model.Message;
 import com.example.demo.chat.service.ChatService;
@@ -32,6 +33,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import com.example.demo.attachments.service.AttachmentResolver;
+import com.example.demo.attachments.service.DocumentExtractionService;
 
 @RestController
 public class ChatController {
@@ -44,19 +47,28 @@ public class ChatController {
     private final CompactionService compactionService;
     private final KeyService keyService;
     private final ConversationTitleService conversationTitleService;
+    private final AttachmentService attachmentService;
+    private final AttachmentResolver attachmentResolver;
+    private final DocumentExtractionService documentExtractionService;
 
     public ChatController(
             ConversationStore conversationStore,
             ContextManager contextManager,
             CompactionService compactionService,
             KeyService keyService,
-            ConversationTitleService conversationTitleService
+            ConversationTitleService conversationTitleService,
+            AttachmentService attachmentService,
+            AttachmentResolver attachmentResolver,
+            DocumentExtractionService documentExtractionService
     ) {
         this.conversationStore = conversationStore;
         this.contextManager = contextManager;
         this.compactionService = compactionService;
         this.keyService = keyService;
         this.conversationTitleService = conversationTitleService;
+        this.attachmentService = attachmentService;
+        this.attachmentResolver = attachmentResolver;
+        this.documentExtractionService = documentExtractionService;
     }
 
     @PostMapping("/api/chats")
@@ -68,7 +80,9 @@ public class ChatController {
         if (request == null
                 || isBlank(request.getCredentialId())
                 || isBlank(request.getModelId())
-                || isBlank(request.getMessage())) {
+                || (isBlank(request.getMessage())
+                && (request.getAttachmentIds() == null
+                || request.getAttachmentIds().isEmpty()))) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -80,6 +94,9 @@ public class ChatController {
                 request.getCredentialId(),
                 authentication
         );
+
+
+
 
         if (api == null) {
             throw new ResponseStatusException(
@@ -121,18 +138,46 @@ public class ChatController {
             );
         }
 
+        log.info(
+                "Model metadata: provider={}, model={}, contextLimit={}, outputLimit={}",
+                model.getProvider(),
+                model.getModelId(),
+                model.getMaxContextTokens(),
+                model.getMaxOutputTokens()
+        );
+
+        log.warn("========== MODEL METADATA CHECK ==========");
+        log.warn("Provider: {}", model.getProvider());
+        log.warn("Model: {}", model.getModelId());
+        log.warn("Context limit: {}", model.getMaxContextTokens());
+        log.warn("Output limit: {}", model.getMaxOutputTokens());
+        log.warn("===========================================");
+
         ConversationStore.Conversation conversation =
                 findConversation(
                         request.getConversationId(),
                         authentication
                 );
 
+        List<String> attachementIds = request.getAttachmentIds();
+
+        try{
+            attachmentService.validAttachments(attachementIds, conversation.getOwnerId());
+        } catch (RuntimeException exception){
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "One or more attachments are invalid"
+            );
+        }
+
         ChatService chatService = new ChatService(
                 provider,
                 api,
                 request.getMessage(),
                 contextManager,
-                compactionService
+                compactionService,
+                attachmentResolver,
+                documentExtractionService
         );
 
         ChatResponse chatResponse;
@@ -144,7 +189,8 @@ public class ChatController {
 
             Message userMessage = new Message(
                     "user",
-                    request.getMessage()
+                    request.getMessage(),
+                    attachementIds
             );
 
             conversation.addMessage(userMessage);
