@@ -3,11 +3,9 @@ package com.example.demo.attachments.model;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
-import org.springframework.stereotype.Component;
-
 import java.time.Instant;
 
-@Component
+
 @Document(collection = "attachments")
 public class Attachment {
 
@@ -42,7 +40,7 @@ public class Attachment {
         this.contentType = contentType;
         this.size = size;
         this.storageKey = storageKey;
-        this.createdAt = Instant.now();
+        this.createdAt = createdAt != null ? createdAt : Instant.now();
     }
 
     public String getId() {
