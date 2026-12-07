@@ -7,12 +7,16 @@ import com.example.demo.attachments.storage.AttachmentStorage;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.Instant;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.io.ByteArrayInputStream;
+import java.util.Arrays;
+import java.util.Map;
 
 @Service
 public class AttachmentService {
@@ -67,16 +71,30 @@ public class AttachmentService {
     public Attachment upload(MultipartFile file, String userId)
             throws IOException {
 
-        validateFile(file);
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("File is empty");
+        }
+
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new IllegalArgumentException(
+                    "File exceeds the 10MB limit"
+            );
+        }
+
+        byte[] bytes = file.getBytes();
+
+        String detectedImageType = validateFile(file, bytes);
 
         String filename = file.getOriginalFilename();
 
-        String contentType = file.getContentType() != null
+        String contentType = detectedImageType != null
+                ? detectedImageType
+                : (file.getContentType() != null
                 ? file.getContentType()
-                : "application/octet-stream";
+                : "application/octet-stream");
 
         String storageKey = storage.store(
-                file.getInputStream(),
+                new ByteArrayInputStream(bytes),
                 userId,
                 filename
         );
@@ -88,8 +106,9 @@ public class AttachmentService {
                     null,
                     filename,
                     contentType,
-                    file.getSize(),
-                    storageKey
+                    bytes.length,
+                    storageKey,
+                    Instant.now()
             );
 
             return repository.save(attachment);
@@ -121,17 +140,21 @@ public class AttachmentService {
             );
         }
 
-        if (contentType == null ||
+        String detectedContentType = detectImageContentType(imageBytes);
+
+        if (detectedContentType == null ||
                 !List.of(
                         "image/png",
                         "image/jpeg",
                         "image/webp"
-                ).contains(contentType.toLowerCase(Locale.ROOT))) {
+                ).contains(detectedContentType)) {
 
             throw new IllegalArgumentException(
-                    "Unsupported generated image format"
+                    "Invalid or unsupported generated image format"
             );
         }
+
+        contentType = detectedContentType;
 
         String storageKey = storage.store(
                 new ByteArrayInputStream(imageBytes),
@@ -147,7 +170,8 @@ public class AttachmentService {
                     filename,
                     contentType,
                     imageBytes.length,
-                    storageKey
+                    storageKey,
+                    Instant.now()
             );
 
             return repository.save(attachment);
@@ -198,32 +222,29 @@ public class AttachmentService {
         repository.delete(attachment);
     }
 
-    private void validateFile(MultipartFile file) {
+    private String validateFile(MultipartFile file, byte[] bytes) {
 
-        if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("File is empty");
+        String detectedImageType = detectImageContentType(bytes);
+
+        // Actual image signatures take priority over client MIME declarations.
+        if (detectedImageType != null) {
+            return detectedImageType;
         }
 
-        if (file.getSize() > MAX_FILE_SIZE) {
+        // Never accept an image based only on its declared MIME type.
+        String declaredType = file.getContentType();
+
+        if (declaredType != null &&
+                declaredType.toLowerCase(Locale.ROOT).startsWith("image/")) {
             throw new IllegalArgumentException(
-                    "File exceeds the 10MB limit"
+                    "Invalid or unsupported image format"
             );
-        }
-
-        String contentType = file.getContentType();
-
-        // Preserve existing image upload support.
-        if (contentType != null &&
-                contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
-            return;
         }
 
         String filename = file.getOriginalFilename();
 
         if (filename == null || !filename.contains(".")) {
-            throw new IllegalArgumentException(
-                    "Unsupported file type"
-            );
+            throw new IllegalArgumentException("Unsupported file type");
         }
 
         String extension = filename.substring(
@@ -235,6 +256,61 @@ public class AttachmentService {
                     "Unsupported file type: " + extension
             );
         }
+
+        return null;
+    }
+
+    private String detectImageContentType(byte[] bytes) {
+
+        if (bytes == null || bytes.length < 12) {
+            return null;
+        }
+
+        // PNG
+        byte[] pngSignature = {
+                (byte) 0x89, 0x50, 0x4E, 0x47,
+                0x0D, 0x0A, 0x1A, 0x0A
+        };
+
+        if (bytes.length >= 8 &&
+                Arrays.equals(
+                        Arrays.copyOf(bytes, 8),
+                        pngSignature
+                )) {
+            return "image/png";
+        }
+
+        // JPEG
+        if (bytes.length >= 3 &&
+                (bytes[0] & 0xFF) == 0xFF &&
+                (bytes[1] & 0xFF) == 0xD8 &&
+                (bytes[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+
+        // GIF
+        String gifSignature = new String(
+                bytes, 0, 6, java.nio.charset.StandardCharsets.US_ASCII
+        );
+
+        if (gifSignature.equals("GIF87a") ||
+                gifSignature.equals("GIF89a")) {
+            return "image/gif";
+        }
+
+        // WebP: RIFF....WEBP
+        if (bytes[0] == 'R' &&
+                bytes[1] == 'I' &&
+                bytes[2] == 'F' &&
+                bytes[3] == 'F' &&
+                bytes[8] == 'W' &&
+                bytes[9] == 'E' &&
+                bytes[10] == 'B' &&
+                bytes[11] == 'P') {
+            return "image/webp";
+        }
+
+        return null;
     }
 
     public InputStream getAttachmentContent(

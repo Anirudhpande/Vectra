@@ -85,13 +85,22 @@ public class AttachmentControlller {
             @PathVariable String attachmentId,
             Authentication authentication
     ) throws IOException {
-        String userId = currentUserService.getCurrentUser(authentication).getId();
 
-        Attachment attachment = attachmentService.getAttachment(attachmentId, userId);
+        String userId = currentUserService
+                .getCurrentUser(authentication)
+                .getId();
 
-        InputStream inputStream = attachmentService.getAttachmentContent(attachmentId, userId);
+        Attachment attachment = attachmentService
+                .getAttachment(attachmentId, userId);
 
-        org.springframework.core.io.InputStreamResource resource = new org.springframework.core.io.InputStreamResource(inputStream);
+        InputStream inputStream = attachmentService
+                .getAttachmentContent(attachmentId, userId);
+
+        org.springframework.core.io.InputStreamResource resource =
+                new org.springframework.core.io.InputStreamResource(inputStream);
+
+        boolean isImage = attachment.getContentType() != null &&
+                attachment.getContentType().startsWith("image/");
 
         return ResponseEntity.ok()
                 .contentType(
@@ -100,6 +109,12 @@ public class AttachmentControlller {
                         )
                 )
                 .contentLength(attachment.getSize())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "private, no-store")
+                .header(
+                        "Content-Disposition",
+                        isImage ? "inline" : "attachment"
+                )
                 .body(resource);
     }
 
