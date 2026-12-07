@@ -3,16 +3,27 @@ package com.example.demo.attachments.service;
 
 import com.example.demo.attachments.model.ResolvedAttachment;
 import org.apache.tika.Tika;
+import org.apache.tika.detect.DefaultDetector;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.mime.MediaTypeRegistry;
 import org.apache.tika.parser.AutoDetectParser;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.Parser;
+import org.apache.tika.parser.pdf.PDFParserConfig;
+import org.apache.tika.parser.csv.TextAndCSVParser;
+import org.apache.tika.parser.html.JSoupParser;
+import org.apache.tika.parser.microsoft.ooxml.OOXMLParser;
+import org.apache.tika.parser.pdf.PDFParser;
+import org.apache.tika.parser.txt.TXTParser;
+import org.apache.tika.parser.xml.XMLParser;
 import org.apache.tika.sax.BodyContentHandler;
 import org.springframework.stereotype.Service;
 import org.xml.sax.SAXException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -35,6 +46,34 @@ public class DocumentExtractionService {
 
     private final Tika tika = new Tika();
 
+    private final AutoDetectParser parser = createParser();
+
+    private static AutoDetectParser createParser() {
+        PDFParser pdfParser = new PDFParser();
+
+        PDFParserConfig pdfConfig = new PDFParserConfig();
+        pdfConfig.setExtractInlineImages(false);
+        pdfConfig.setExtractInlineImageMetadataOnly(false);
+        pdfConfig.setExtractActions(false);
+        pdfConfig.setExtractAnnotationText(false);
+        pdfConfig.setExtractBookmarksText(false);
+        pdfConfig.setExtractAcroFormContent(false);
+        pdfConfig.setParseIncrementalUpdates(false);
+        pdfConfig.setMaxIncrementalUpdates(0);
+        pdfConfig.setOcrStrategy(PDFParserConfig.OCR_STRATEGY.NO_OCR);
+        pdfParser.setPDFParserConfig(pdfConfig);
+
+        return new AutoDetectParser(
+                new DefaultDetector(),
+                pdfParser,
+                new OOXMLParser(),
+                new JSoupParser(),
+                new TXTParser(),
+                new TextAndCSVParser(),
+                new XMLParser()
+        );
+    }
+
     public String extractText(ResolvedAttachment attachment)
             throws IOException, TikaException, SAXException {
 
@@ -48,18 +87,16 @@ public class DocumentExtractionService {
             throw new IllegalArgumentException("Attachment is empty");
         }
 
-        String detectedType = tika.detect(
-                new ByteArrayInputStream(data),
-                attachment.originalFilename()
-        );
-
         String filename = attachment.originalFilename() == null
                 ? "unknown"
                 : attachment.originalFilename();
 
-        boolean isCodeOrText = isTextFile(filename);
+        String detectedType = tika.detect(
+                new ByteArrayInputStream(data),
+                filename
+        );
 
-        if (!SUPPORTED_TYPES.contains(detectedType) && !isCodeOrText) {
+        if (!isSupportedType(detectedType, filename)) {
             throw new IllegalArgumentException(
                     "Unsupported file type: " + detectedType
             );
@@ -71,7 +108,6 @@ public class DocumentExtractionService {
         BodyContentHandler handler =
                 new BodyContentHandler(MAX_EXTRACTED_CHARS);
 
-        AutoDetectParser parser = new AutoDetectParser();
         ParseContext context = new ParseContext();
 
         try (ByteArrayInputStream input =
@@ -87,6 +123,15 @@ public class DocumentExtractionService {
         }
 
         return extracted;
+    }
+
+    private boolean isSupportedType(String detectedType, String filename) {
+
+        if (SUPPORTED_TYPES.contains(detectedType)) {
+            return true;
+        }
+
+        return "text/plain".equals(detectedType) && isTextFile(filename);
     }
 
     private boolean isTextFile(String filename) {

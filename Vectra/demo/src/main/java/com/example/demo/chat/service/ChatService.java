@@ -16,6 +16,10 @@ import java.util.List;
 
 public class ChatService {
 
+    private static final int MAX_DOCUMENTS_PER_REQUEST = 5;
+    private static final long MAX_DOCUMENT_BYTES_PER_REQUEST = 25L * 1024 * 1024;
+    private static final int MAX_DOCUMENT_CHARS_PER_REQUEST = 200_000;
+
     private final Provider provider;
     private final API api;
     private final String message;
@@ -167,6 +171,7 @@ public class ChatService {
         );
     }
 
+
     private PreparedContext prepareContext(
             List<Message> messages,
             String userId
@@ -176,6 +181,8 @@ public class ChatService {
                 new ArrayList<>();
 
         long documentCharacters = 0;
+        int documentCount = 0;
+        long documentBytes = 0;
 
         for (Message message : messages) {
 
@@ -194,10 +201,27 @@ public class ChatService {
 
                 if (!attachment.isImage()) {
 
+                    documentCount++;
+
+                    if (documentCount > MAX_DOCUMENTS_PER_REQUEST) {
+                        throw new IllegalArgumentException(
+                                "Maximum 5 documents allowed per chat request"
+                        );
+                    }
+
+                    documentBytes = Math.addExact(
+                            documentBytes,
+                            attachment.data().length
+                    );
+
+                    if (documentBytes > MAX_DOCUMENT_BYTES_PER_REQUEST) {
+                        throw new IllegalArgumentException(
+                                "Total document size exceeds 25MB per request"
+                        );
+                    }
+
                     extractedText =
-                            documentExtractionService.extractText(
-                                    attachment
-                            );
+                            documentExtractionService.extractText(attachment);
 
                     documentCharacters = Math.addExact(
                             documentCharacters,
@@ -206,6 +230,12 @@ public class ChatService {
                                     extractedText
                             ).length()
                     );
+
+                    if (documentCharacters > MAX_DOCUMENT_CHARS_PER_REQUEST) {
+                        throw new IllegalArgumentException(
+                                "Extracted document content exceeds the request limit"
+                        );
+                    }
                 }
 
                 preparedMessage.add(
@@ -226,6 +256,7 @@ public class ChatService {
                 documentCharacters
         );
     }
+
 
     private List<Message> buildEnrichedCompactionMessages(
             List<StoredMessage> pending,
