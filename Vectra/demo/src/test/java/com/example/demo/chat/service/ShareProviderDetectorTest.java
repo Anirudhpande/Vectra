@@ -12,6 +12,8 @@ class ShareProviderDetectorTest {
         assertEquals(ShareProviderDetector.Provider.CHATGPT, detector.detect("https://chatgpt.com/share/a12b-34cd"));
         assertEquals(ShareProviderDetector.Provider.CLAUDE, detector.detect("https://claude.ai/share/a12b-34cd"));
         assertEquals(ShareProviderDetector.Provider.GEMINI, detector.detect("https://gemini.google.com/share/example_1"));
+        assertEquals(ShareProviderDetector.Provider.GEMINI, detector.detect("https://share.gemini.google/example_1"));
+        assertEquals("example_1", detector.shareId(detector.parse("https://gemini.google.com/share/example_1/")));
     }
 
     @Test void rejectsUnsafeOrUnsupportedUrls() {

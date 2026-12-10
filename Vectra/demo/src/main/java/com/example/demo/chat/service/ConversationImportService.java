@@ -4,6 +4,7 @@ import com.example.demo.chat.model.FetchedSharePage;
 import com.example.demo.chat.model.ImportedConversation;
 import com.example.demo.chat.providers.ChatGptShareParser;
 import com.example.demo.chat.providers.ClaudeShareParser;
+import com.example.demo.chat.providers.GeminiShareParser;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -24,12 +25,13 @@ public class ConversationImportService {
     private final SharePageFetcher fetcher;
     private final ChatGptShareParser chatGptParser;
     private final ClaudeShareParser claudeParser;
+    private final GeminiShareParser geminiParser;
     private final ConversationStore conversationStore;
     @Value("${vectra.import.debug.capture-chatgpt:false}")
     private boolean captureChatGptResponse;
 
-    public ConversationImportService(ShareProviderDetector detector, SharePageFetcher fetcher, ChatGptShareParser chatGptParser, ClaudeShareParser claudeParser, ConversationStore conversationStore) {
-        this.detector = detector; this.fetcher = fetcher; this.chatGptParser = chatGptParser; this.claudeParser = claudeParser; this.conversationStore = conversationStore;
+    public ConversationImportService(ShareProviderDetector detector, SharePageFetcher fetcher, ChatGptShareParser chatGptParser, ClaudeShareParser claudeParser, GeminiShareParser geminiParser, ConversationStore conversationStore) {
+        this.detector = detector; this.fetcher = fetcher; this.chatGptParser = chatGptParser; this.claudeParser = claudeParser; this.geminiParser = geminiParser; this.conversationStore = conversationStore;
     }
     public ImportResult importConversation(String shareUrl, Authentication authentication) {
         ShareProviderDetector.Provider provider = null;
@@ -50,9 +52,23 @@ public class ConversationImportService {
                 logChatGptFetch(page);
                 captureChatGptResponse(page);
                 imported = chatGptParser.parse(page.body());
+            } else if (provider == ShareProviderDetector.Provider.GEMINI) {
+                // Short share.gemini.google links redirect to a canonical Gemini
+                // share URL. The batchexecute RPC requires that canonical ID.
+                FetchedSharePage sharePage = fetcher.fetch(uri);
+                fetchedUri = sharePage.finalUri();
+                String shareId = detector.shareId(fetchedUri);
+                URI endpoint = URI.create("https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=ujx1Bf&rt=c&source-path="
+                        + java.net.URLEncoder.encode("/share/" + shareId, StandardCharsets.UTF_8));
+                String inner = "[null,\"" + shareId + "\",[4]]";
+                String request = "[[[\"ujx1Bf\",\"" + inner.replace("\\", "\\\\").replace("\"", "\\\"") + "\",null,\"generic\"]]]";
+                String form = "f.req=" + java.net.URLEncoder.encode(request, java.nio.charset.StandardCharsets.UTF_8);
+                FetchedSharePage page = fetcher.postForm(endpoint, form, "https://gemini.google.com/share/" + shareId);
+                fetchedUri = page.finalUri();
+                logGeminiFetch(page);
+                imported = geminiParser.parse(page.body());
             } else {
-                throw new ConversationImportException(ConversationImportException.Kind.UNSUPPORTED_FORMAT,
-                        "Gemini public share imports are not yet supported because its public payload format could not be verified safely");
+                throw new ConversationImportException(ConversationImportException.Kind.UNSUPPORTED_FORMAT, "Unsupported public share provider");
             }
             ConversationStore.Conversation conversation = conversationStore.createImportedConversation(authentication, imported.title(), provider.name(), imported.messages());
             return new ImportResult(conversation.getId(), imported.title(), provider.name(), imported.messages().size());
@@ -94,6 +110,16 @@ public class ConversationImportService {
             log.warn("ChatGPT import diagnostic capture failed path={} exception={}", CHATGPT_DEBUG_CAPTURE,
                     exception.getClass().getSimpleName());
         }
+    }
+
+    private void logGeminiFetch(FetchedSharePage page) {
+        String body = page.body() == null ? "" : page.body();
+        String trimmed = body.stripLeading();
+        log.info("Gemini import response provider=GEMINI host={} path={} status={} contentType={} bytes={} format={} prefix={} rpcEnvelope={} transcriptMarkers={}",
+                page.finalUri().getHost(), redactedPath(page.finalUri()), page.statusCode(), page.contentType(),
+                body.getBytes(StandardCharsets.UTF_8).length, responseFormat(body), trimmed.startsWith(")]}'"),
+                body.contains("\"wrb.fr\""),
+                body.contains("ujx1Bf"));
     }
 
     private String responseFormat(String body) {

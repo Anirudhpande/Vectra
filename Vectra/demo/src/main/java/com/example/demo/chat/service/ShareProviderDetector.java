@@ -33,6 +33,8 @@ public class ShareProviderDetector {
 
         if ((host.equals("gemini.google.com")
                 && Pattern.matches("/share/[a-zA-Z0-9_-]+/?", path))
+                || (host.equals("share.gemini.google")
+                && Pattern.matches("/[a-zA-Z0-9_-]+/?", path))
                 || (host.equals("g.co")
                 && Pattern.matches("/gemini/share/[a-zA-Z0-9_-]+/?", path))) {
             return Provider.GEMINI;
@@ -60,7 +62,9 @@ public class ShareProviderDetector {
     }
 
     public String shareId(URI uri) {
-        String[] parts = uri.getPath().split("/");
-        return parts[parts.length - 1];
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        while (path.endsWith("/") && !path.isEmpty()) path = path.substring(0, path.length() - 1);
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
     }
 }

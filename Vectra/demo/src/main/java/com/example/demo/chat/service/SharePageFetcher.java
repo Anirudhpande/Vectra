@@ -13,6 +13,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 
@@ -20,7 +22,7 @@ import java.util.Set;
 public class SharePageFetcher {
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 3;
-    private static final Set<String> HOSTS = Set.of("chatgpt.com", "claude.ai", "gemini.google.com", "g.co");
+    private static final Set<String> HOSTS = Set.of("chatgpt.com", "claude.ai", "gemini.google.com", "share.gemini.google", "g.co");
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
@@ -61,6 +63,41 @@ public class SharePageFetcher {
             }
         }
         throw unavailable("Public conversation redirected too many times");
+    }
+
+    public FetchedSharePage postForm(URI uri, String formBody, String referer) {
+        validateDestination(uri);
+        HttpRequest request = HttpRequest.newBuilder(uri).POST(HttpRequest.BodyPublishers.ofString(formBody, StandardCharsets.UTF_8))
+                .timeout(Duration.ofSeconds(15))
+                .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .header("Accept", "*/*")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
+                .header("Origin", "https://gemini.google.com")
+                .header("Referer", referer == null ? "https://gemini.google.com/" : referer)
+                .header("X-Same-Domain", "1")
+                .build();
+        try {
+            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            int status = response.statusCode();
+            if (status == 401 || status == 403 || status == 404) {
+                close(response.body());
+                throw unavailable("Gemini public conversation is unavailable").withUpstreamStatus(status).withHostname(uri.getHost());
+            }
+            if (status < 200 || status >= 300) {
+                close(response.body());
+                throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED,
+                        "Gemini public conversation request failed").withUpstreamStatus(status).withHostname(uri.getHost());
+            }
+            String contentType = response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT);
+            long length = response.headers().firstValueAsLong("Content-Length").orElse(-1);
+            if (length > MAX_BYTES) { close(response.body()); throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED, "Gemini response is too large to import"); }
+            return new FetchedSharePage(uri, status, contentType, readBounded(response.body()));
+        } catch (ConversationImportException exception) { throw exception;
+        } catch (IOException | InterruptedException exception) {
+            if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED, "Unable to retrieve the Gemini public conversation", exception);
+        }
     }
 
     private void validateDestination(URI uri) {

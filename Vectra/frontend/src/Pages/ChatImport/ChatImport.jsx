@@ -13,7 +13,7 @@ const providerFromUrl = (value) => {
     if (url.protocol !== 'https:') return 'invalid'
     if (url.hostname === 'chatgpt.com' && /^\/share\/[a-f\d-]+\/?$/i.test(path)) return 'CHATGPT'
     if (url.hostname === 'claude.ai' && /^\/share\/[a-f\d-]+\/?$/i.test(path)) return 'CLAUDE'
-    if ((url.hostname === 'gemini.google.com' && /^\/share\/[\w-]+\/?$/.test(path)) || (url.hostname === 'g.co' && /^\/gemini\/share\/[\w-]+\/?$/.test(path))) return 'GEMINI'
+    if ((url.hostname === 'gemini.google.com' && /^\/share\/[\w-]+\/?$/.test(path)) || (url.hostname === 'share.gemini.google' && /^\/[\w-]+\/?$/.test(path)) || (url.hostname === 'g.co' && /^\/gemini\/share\/[\w-]+\/?$/.test(path))) return 'GEMINI'
     return 'invalid'
   } catch {
     return 'invalid'
@@ -23,7 +23,7 @@ const providerFromUrl = (value) => {
 const providers = [
   { id: 'CHATGPT', name: 'ChatGPT', icon: Bot, detail: 'Public share links' },
   { id: 'CLAUDE', name: 'Claude', icon: Sparkles, detail: 'Public share links' },
-  { id: 'GEMINI', name: 'Gemini', icon: Gem, detail: 'Not available yet', unavailable: true },
+  { id: 'GEMINI', name: 'Gemini', icon: Gem, detail: 'Public share links' },
 ]
 
 const ChatImport = () => {
@@ -38,11 +38,10 @@ const ChatImport = () => {
   const detectedProvider = useMemo(() => providerFromUrl(shareUrl), [shareUrl])
   const provider = detectedProvider && detectedProvider !== 'invalid' ? detectedProvider : selectedProvider
   const validUrl = detectedProvider && detectedProvider !== 'invalid'
-  const unsupported = detectedProvider === 'GEMINI'
 
   const submit = async (event) => {
     event.preventDefault()
-    if (!validUrl || unsupported || submitting.current) return
+    if (!validUrl || submitting.current) return
     submitting.current = true
     setImporting(true)
     setError('')
@@ -123,14 +122,13 @@ const ChatImport = () => {
               <label className="text-[11px] font-medium text-white/55" htmlFor="share-url">Share URL</label>
               <div className="mt-2 flex flex-col gap-3 sm:flex-row">
                 <input id="share-url" type="url" value={shareUrl} onChange={(event) => { setShareUrl(event.target.value); setError(''); setResult(null) }} placeholder="Paste your public conversation link..." className="min-w-0 flex-1 rounded-lg border border-white/[0.12] bg-black px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-white/35" />
-                <button type="submit" disabled={!validUrl || unsupported || importing} className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-3 text-xs font-semibold text-black transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-35">
+                <button type="submit" disabled={!validUrl || importing} className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-3 text-xs font-semibold text-black transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-35">
                   {importing ? <LoaderCircle size={15} className="animate-spin" /> : <Link2 size={15} />}{importing ? 'Importing conversation…' : 'Import Conversation'}
                 </button>
               </div>
               <div className="mt-3 flex min-h-5 items-center gap-2 text-xs">
                 {shareUrl && !validUrl && <span className="text-red-300">Enter a supported ChatGPT, Claude, or Gemini public share URL.</span>}
-                {validUrl && !unsupported && <><CheckCircle2 size={14} className="text-emerald-300" /><span className="text-emerald-200/80">Detected source: {provider === 'CHATGPT' ? 'ChatGPT' : 'Claude'}</span></>}
-                {unsupported && <span className="text-amber-200">Gemini links are recognized, but Gemini imports are not available yet.</span>}
+                {validUrl && <><CheckCircle2 size={14} className="text-emerald-300" /><span className="text-emerald-200/80">Detected source: {provider === 'CHATGPT' ? 'ChatGPT' : provider === 'CLAUDE' ? 'Claude' : 'Gemini'}</span></>}
               </div>
             </form>
           </section>
