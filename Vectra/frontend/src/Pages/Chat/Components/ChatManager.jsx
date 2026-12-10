@@ -11,7 +11,8 @@ import {
   MessageCircle,
   UserRound,
   Images,
-  ImagePlus
+  ImagePlus,
+  Link2
 } from 'lucide-react'
 
 
@@ -29,6 +30,8 @@ const ChatManager = ({
   onOpenLibrary,
   onOpenConversations,
   onOpenImageGeneration,  
+  onOpenImport,
+  activeView = 'chat',
 }) => {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
@@ -261,7 +264,7 @@ const ChatManager = ({
 
   return (
     <aside
-      className={`flex h-full min-h-0 flex-col overflow-hidden bg-[#0A0A0A] ${className}`}
+      className={`relative flex h-full min-h-0 flex-col overflow-hidden bg-[#0A0A0A] ${className}`}
     >
       {/* BRAND */}
       <div className="flex h-[76px] shrink-0 items-center border-b border-white/[0.07] px-6">
@@ -314,12 +317,21 @@ const ChatManager = ({
         {/* IMAGE GENERATION */}
       <button
         type="button"
-        onClick={onOpenImageGeneration}
-        className="mt-2 flex w-full items-center gap-3 rounded-lg border border-white/[0.08] bg-white/[0.025] px-4 py-3 text-xs font-medium text-white/70 transition hover:bg-white/[0.07] hover:text-white"
+          onClick={onOpenImageGeneration}
+          className={`mt-2 flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-xs font-medium transition ${activeView === 'image-generation' ? 'border-white/20 bg-white/[0.1] text-white' : 'border-white/[0.08] bg-white/[0.025] text-white/70 hover:bg-white/[0.07] hover:text-white'}`}
       >
         <ImagePlus size={16} />
         Image Generation
       </button>
+
+        <button
+          type="button"
+          onClick={onOpenImport}
+          className={`mt-2 flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-xs font-medium transition ${activeView === 'import' ? 'border-white/20 bg-white/[0.1] text-white' : 'border-white/[0.08] bg-white/[0.025] text-white/70 hover:bg-white/[0.07] hover:text-white'}`}
+        >
+          <Link2 size={16} />
+          Chat Import
+        </button>
 
         {/* CONVERSATIONS */}
         <button
@@ -499,6 +511,7 @@ const ChatManager = ({
           </button>
         </div>
       </div>
+
     </aside>
   )
 }

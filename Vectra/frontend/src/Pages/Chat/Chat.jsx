@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { API_BASE } from '../../config'
 import { getCsrfHeaders } from '../../lib/csrf'
 
@@ -9,6 +10,8 @@ import Library from '../Library/Library'
 import ImageGeneration from '../Chat/Components/ImageGeneration/ImageGenerartion'
 
 const Chat = () => {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [activeConversation, setActiveConversation] = useState(null)
 
   const [credentials, setCredentials] = useState([])
@@ -21,6 +24,15 @@ const Chat = () => {
   const [loadingModels, setLoadingModels] = useState(false)
   const [error, setError] = useState('')
   const [activeView, setActiveView] = useState('chat')
+
+  useEffect(() => {
+    if (location.state?.conversation) {
+      setActiveConversation(location.state.conversation)
+    }
+    if (location.state?.view) {
+      setActiveView(location.state.view)
+    }
+  }, [location.state])
 
   // Load saved API credentials
   useEffect(() => {
@@ -317,6 +329,8 @@ const sendMessage = useCallback(
           onOpenLibrary={() => setActiveView('library')}
           onOpenImageGeneration={() => setActiveView('image-generation')}
           onOpenConversations={() => setActiveView('chat')}
+          onOpenImport={() => navigate('/chat/import')}
+          activeView={activeView}
         />
       </aside>
 

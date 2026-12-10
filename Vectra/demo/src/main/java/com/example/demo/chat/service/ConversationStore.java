@@ -8,6 +8,7 @@ import com.example.demo.user.model.User;
 import com.example.demo.auth.service.CurrentUserService;
 import com.example.demo.chat.repository.ConversationRepository;
 import com.example.demo.chat.repository.StoredMessageRepository;
+import com.example.demo.chat.model.ImportedConversation;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
@@ -45,6 +46,38 @@ public class ConversationStore {
 
         conversationRepository.save(document);
 
+        return new Conversation(id, currentUser.getId());
+    }
+
+    public Conversation createImportedConversation(
+            Authentication authentication,
+            String title,
+            String provider,
+            List<ImportedConversation.ImportedMessage> messages
+    ) {
+        User currentUser = currentUserService.getCurrentUser(authentication);
+        String id = UUID.randomUUID().toString();
+        ConversationDocument document = new ConversationDocument(id, currentUser.getId());
+        document.setTitle(title == null || title.isBlank() ? "Imported conversation" : title.trim());
+        document.setTitleSource("IMPORT");
+        document.setTitleStatus("IMPORTED");
+        document.setImported(true);
+        document.setImportProvider(provider);
+        if (!messages.isEmpty() && messages.getFirst().createdAt() != null) document.setCreatedAt(messages.getFirst().createdAt());
+        document.setUpdatedAt(messages.getLast().createdAt() == null ? Instant.now() : messages.getLast().createdAt());
+        conversationRepository.save(document);
+        try {
+            long sequence = 0;
+            for (ImportedConversation.ImportedMessage message : messages) {
+                messageRepository.save(new StoredMessage(UUID.randomUUID().toString(), id, sequence++, message.role(), message.content(), message.createdAt()));
+            }
+            document.setNextSequence(sequence);
+            conversationRepository.save(document);
+        } catch (RuntimeException exception) {
+            messageRepository.deleteByConversationId(id);
+            conversationRepository.delete(document);
+            throw exception;
+        }
         return new Conversation(id, currentUser.getId());
     }
 

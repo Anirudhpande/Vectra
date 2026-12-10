@@ -39,6 +39,15 @@ public class StoredMessage {
         this.createdAt = Instant.now();
     }
 
+    public StoredMessage(String id, String conversationId, long sequence, String role, String content, Instant createdAt) {
+        this.id = id;
+        this.conversationId = conversationId;
+        this.sequence = sequence;
+        this.role = role;
+        this.content = content;
+        this.createdAt = createdAt == null ? Instant.now() : createdAt;
+    }
+
     public StoredMessage(
             String id,
             String conversationId,
@@ -54,6 +63,7 @@ public class StoredMessage {
         this.role = role;
         this.content = content;
         this.attachmentIds = attachmentsIds == null ?  new ArrayList<>() : new ArrayList<>(attachmentsIds);
+        this.createdAt = Instant.now();
     }
 
     public String getId() {

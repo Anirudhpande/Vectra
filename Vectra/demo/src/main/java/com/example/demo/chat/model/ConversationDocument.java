@@ -20,6 +20,8 @@ public class ConversationDocument {
 
     private String titleStatus = "NOT_STARTED";
     private String titleSource = "DEFAULT";
+    private boolean imported;
+    private String importProvider;
 
     private long nextSequence = 0;
 
@@ -92,6 +94,8 @@ public class ConversationDocument {
         return createdAt;
     }
 
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
     public Instant getUpdatedAt() {
         return updatedAt;
     }
@@ -99,6 +103,11 @@ public class ConversationDocument {
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
     }
+
+    public boolean isImported() { return imported; }
+    public void setImported(boolean imported) { this.imported = imported; }
+    public String getImportProvider() { return importProvider; }
+    public void setImportProvider(String importProvider) { this.importProvider = importProvider; }
 
     public long getCompactedThroughSequence() {
         return compactedThroughSequence;
