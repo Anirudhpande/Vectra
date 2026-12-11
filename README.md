@@ -55,6 +55,19 @@ Your keys. Your bill. No markup.
 - Messages and conversations scoped to their respective owners.
 - Retrieve previous conversations and continue where you left off.
 
+### Conversation Import
+- Import public shared conversations from ChatGPT, Claude, and Gemini.
+- Automatically detect the provider from the shared conversation URL.
+- Parse imported conversations and preserve their message content.
+- Store imported conversations in Vectra so they can be continued using supported models.
+- Prevent duplicate imports using provider and share-link identity.
+- Track import lifecycle states to handle incomplete imports.
+- Automatically recover abandoned imports through scheduled cleanup.
+- Validate destination hosts and redirects when fetching shared conversations.
+- Use DNS-pinned connections to reduce DNS rebinding and SSRF risks.
+
+Imported conversations are stored independently in Vectra. Importing does not require the original provider's API key or invoke AI inference.
+
 ### Automatic Context Management
 - Model-specific context window management.
 - Token estimation and context budgeting.
@@ -68,6 +81,8 @@ Your keys. Your bill. No markup.
 - CSRF protection for state-changing requests.
 - User-scoped resource access.
 - Dedicated API credential management and encryption layer.
+- Owner-scoped conversation and attachment access.
+- Validation of external conversation import URLs and redirects.
 
 ---
 
@@ -75,7 +90,6 @@ Your keys. Your bill. No markup.
 
 Vectra is actively evolving. The following features are planned for upcoming releases.
 
-- [ ] **Conversation Import:** Import shared ChatGPT or Claude conversation links and continue those conversations using any supported model.
 - [ ] **Audio Support:** Introduce audio input and output capabilities.
 - [ ] **Free-Tier Onboarding:** Guides for obtaining free Gemini and Groq API keys, along with a capped trial experience.
 - [ ] **Usage and Cost Tracking:** Track token consumption and estimated costs across providers.
@@ -107,7 +121,7 @@ Vectra is actively evolving. The following features are planned for upcoming rel
 
 Vectra follows a modular provider architecture designed to make integrating new AI providers straightforward.
 
-The application consists of six major components:
+The application consists of seven major components:
 
 1. **Authentication Layer:** Handles user identity, OAuth authentication, and session management.
 2. **Credential Management Layer:** Manages user-provided API keys and provider-specific credentials.
@@ -115,6 +129,7 @@ The application consists of six major components:
 4. **Chat and Context Layer:** Handles conversations, message persistence, token estimation, context budgeting, and conversation compaction.
 5. **Attachment Layer:** Handles file uploads, attachment resolution, document extraction, and persistent storage.
 6. **Image Generation Layer:** Handles image generation requests through supported generation providers.
+7. **Conversation Import Layer:** Fetches, identifies, parses, and persists conversations from supported public share links.
 
 ### Request Lifecycle
 
@@ -127,50 +142,97 @@ The application consists of six major components:
                          v
                    Spring Boot API
                          |
-              +----------+----------+
-              |                     |
-              v                     v
-       Authentication        Authorization
-              |                     |
-              +----------+----------+
+               +---------+---------+
+               |                   |
+               v                   v
+        Authentication       Authorization
+               |                   |
+               +---------+---------+
                          |
                          v
                  Conversation Service
                          |
-              +----------+----------+
-              |                     |
-              v                     v
-        Context Manager       Attachment Resolver
-              |                     |
-       +------+------+        +-----+------+
-       |      |      |        |            |
-       v      v      v        v            v
-     Token  Context Compaction Document  File Storage
-     Budget          Service   Extraction  (GridFS)
-       |      |      |
-       +------+------+
-              |
-              v
-       Provider Integration
-              |
-       +------+------+------+
-       |      |      |      |
-       v      v      v      v
-     OpenAI Anthropic Gemini Groq
-       |      |      |      |
-       +------+------+------+
-              |
-              v
-         AI Provider API
-              |
-              v
-       Response Processing
-              |
-              v
-       MongoDB Persistence
-              |
-              v
-         React Frontend
+               +---------+---------+
+               |                   |
+               v                   v
+         Context Manager      Attachment Resolver
+               |                   |
+        +------+------+       +----+-------+
+        |      |      |       |            |
+        v      v      v       v            v
+      Token  Context Compaction Document  File Storage
+      Budget         Service  Extraction   (GridFS)
+        |      |      |
+        +------+------+
+               |
+               v
+        Provider Integration
+               |
+        +------+------+------+
+        |      |      |      |
+        v      v      v      v
+      OpenAI Anthropic Gemini Groq
+        |      |      |      |
+        +------+------+------+
+               |
+               v
+          AI Provider API
+               |
+               v
+        Response Processing
+               |
+               v
+        MongoDB Persistence
+               |
+               v
+          React Frontend
+```
+
+Conversation import follows a separate flow:
+
+```text
+                 USER
+                   |
+                   v
+             React Frontend
+                   |
+                   v
+            Spring Boot API
+                   |
+                   v
+         Conversation Import Service
+                   |
+                   v
+         Share Provider Detection
+                   |
+                   v
+            Share Page Fetcher
+                   |
+          +--------+--------+
+          |                 |
+          v                 v
+     URL Validation    DNS Validation
+          |                 |
+          +--------+--------+
+                   |
+                   v
+          DNS-Pinned HTTP Request
+                   |
+                   v
+           Provider Parser
+                   |
+          +--------+--------+
+          |        |        |
+          v        v        v
+        ChatGPT  Claude   Gemini
+          |        |        |
+          +--------+--------+
+                   |
+                   v
+          Conversation Persistence
+                   |
+                   v
+                MongoDB
 ```
 
 Image generation follows a dedicated service and provider abstraction, with integrations for OpenAI and Gemini.
@@ -210,8 +272,12 @@ The application is designed around the following principles:
 - **Session Security:** Authentication uses cookie-based sessions with CSRF protection.
 - **No Shared API Billing:** Users connect their own provider accounts and pay providers directly.
 - **Minimal Exposure:** Provider credentials should never be exposed to the frontend or included in application logs.
+- **Import Request Validation:** External share URLs, resolved IP addresses, and redirect destinations are validated before fetching.
+- **DNS Pinning:** Validated DNS addresses are used for the actual outbound connection to reduce DNS rebinding risks.
 
-Security is an ongoing development priority, particularly around credential storage, encryption, key handling, and provider request execution.
+Conversation import uses a recoverable persistence lifecycle to handle incomplete imports and abandoned operations. MongoDB persistence is not transactional, so recovery and cleanup mechanisms are used to handle partial failures.
+
+Security is an ongoing development priority, particularly around credential storage, encryption, key handling, provider request execution, and external URL fetching.
 
 ---
 
@@ -377,13 +443,15 @@ Vectra is under active development.
 | Attachment Library | Implemented |
 | Document Extraction | Implemented |
 | Image Generation | Implemented |
-| Conversation Import | Planned |
+| Conversation Import (ChatGPT, Claude, Gemini) | Implemented |
+| Import Lifecycle and Recovery | Implemented |
+| DNS-Pinned Import Fetching | Implemented |
 | Audio Support | Planned |
 | Automatic Provider Fallback | Planned |
 | Usage and Cost Analytics | Planned |
 | Subscription and Billing | Planned |
 
-*Development status is subject to change as new features are implemented and tested.*
+*Implementation status does not imply that every edge case has comprehensive automated test coverage.*
 
 ---
 
@@ -400,6 +468,7 @@ The primary focus before launch is:
 - Expanding multimodal capabilities.
 - Improving onboarding and user experience.
 - Introducing usage visibility and cost analytics.
+- Completing additional security and recovery testing.
 
 ---
 
@@ -424,13 +493,11 @@ A license will be added before the public release.
 ---
 
 <p align="center">
-  **Vectra**
 
-  <br/>
+**Vectra**
 
-  Bring your own keys. Keep your context.
+Bring your own keys. Keep your context.
 
-  <br/><br/>
+Built with curiosity, Java, React, and a lot of coffee.
 
-  Built with curiosity, Java, React, and a lot of coffee.
 </p>
