@@ -37,16 +37,19 @@ public class ConversationImportService {
         ShareProviderDetector.Provider provider = null;
         URI uri = null;
         URI fetchedUri = null;
+        String normalizedShareId = null;
         try {
             provider = detector.detect(shareUrl);
             uri = detector.parse(shareUrl);
             ImportedConversation imported;
             if (provider == ShareProviderDetector.Provider.CLAUDE) {
+                normalizedShareId = detector.shareId(uri);
                 URI snapshot = URI.create("https://claude.ai/api/chat_snapshots/" + detector.shareId(uri));
                 FetchedSharePage page = fetcher.fetch(snapshot);
                 fetchedUri = page.finalUri();
                 imported = claudeParser.parse(page.body());
             } else if (provider == ShareProviderDetector.Provider.CHATGPT) {
+                normalizedShareId = detector.shareId(uri).toLowerCase(java.util.Locale.ROOT);
                 FetchedSharePage page = fetcher.fetch(uri);
                 fetchedUri = page.finalUri();
                 logChatGptFetch(page);
@@ -58,6 +61,7 @@ public class ConversationImportService {
                 FetchedSharePage sharePage = fetcher.fetch(uri);
                 fetchedUri = sharePage.finalUri();
                 String shareId = detector.shareId(fetchedUri);
+                normalizedShareId = shareId;
                 URI endpoint = URI.create("https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=ujx1Bf&rt=c&source-path="
                         + java.net.URLEncoder.encode("/share/" + shareId, StandardCharsets.UTF_8));
                 String inner = "[null,\"" + shareId + "\",[4]]";
@@ -70,7 +74,7 @@ public class ConversationImportService {
             } else {
                 throw new ConversationImportException(ConversationImportException.Kind.UNSUPPORTED_FORMAT, "Unsupported public share provider");
             }
-            ConversationStore.Conversation conversation = conversationStore.createImportedConversation(authentication, imported.title(), provider.name(), imported.messages());
+            ConversationStore.Conversation conversation = conversationStore.createImportedConversation(authentication, imported.title(), provider.name(), normalizedShareId, imported.messages());
             return new ImportResult(conversation.getId(), imported.title(), provider.name(), imported.messages().size());
         } catch (ConversationImportException exception) {
             exception.withProvider(provider == null ? "UNKNOWN" : provider.name())

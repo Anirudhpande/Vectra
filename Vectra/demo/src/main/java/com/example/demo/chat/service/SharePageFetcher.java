@@ -13,8 +13,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 
@@ -52,7 +50,7 @@ public class SharePageFetcher {
                 if (status == 401 || status == 403 || status == 404) { close(response.body()); throw unavailable("Public conversation is unavailable or not publicly shared").withUpstreamStatus(status).withHostname(uri.getHost()); }
                 if (status < 200 || status >= 300) { close(response.body()); throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED, "Unable to retrieve the public conversation").withUpstreamStatus(status).withHostname(uri.getHost()); }
                 String contentType = response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT);
-                if (!(contentType.contains("text/html") || contentType.contains("application/json"))) { close(response.body()); throw new ConversationImportException(ConversationImportException.Kind.UNSUPPORTED_FORMAT, "Public conversation returned an unsupported content type"); }
+                if (!isSupportedContentType(contentType)) { close(response.body()); throw new ConversationImportException(ConversationImportException.Kind.UNSUPPORTED_FORMAT, "Public conversation returned an unsupported content type"); }
                 long length = response.headers().firstValueAsLong("Content-Length").orElse(-1);
                 if (length > MAX_BYTES) { close(response.body()); throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED, "Public conversation is too large to import"); }
                 return new FetchedSharePage(uri, status, contentType, readBounded(response.body()));
@@ -112,9 +110,28 @@ public class SharePageFetcher {
         } catch (IOException exception) { throw unavailable("Could not resolve public share host"); }
     }
     private boolean isPublic(InetAddress address) {
-        String ip = address.getHostAddress().toLowerCase(Locale.ROOT);
-        return !(address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
-                || address.isSiteLocalAddress() || address.isMulticastAddress() || ip.startsWith("fc") || ip.startsWith("fd"));
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()) return false;
+        byte[] b = address.getAddress();
+        if (b.length == 4) {
+            int a = b[0] & 255, c = b[1] & 255, d = b[2] & 255;
+            return !(a == 0 || a == 10 || a == 127 || (a == 100 && c >= 64 && c <= 127)
+                    || (a == 169 && c == 254) || (a == 172 && c >= 16 && c <= 31)
+                    || (a == 192 && c == 0)
+                    || (a == 192 && c == 88 && d == 99) || (a == 192 && c == 168)
+                    || (a == 198 && (c == 18 || c == 19)) || (a == 198 && c == 51 && d == 100)
+                    || (a == 203 && c == 0 && d == 113) || a >= 240);
+        }
+        int first = b[0] & 255;
+        boolean documentation = (b[0] & 255) == 0x20 && (b[1] & 255) == 0x01
+                && (b[2] & 255) == 0x0d && (b[3] & 255) == 0xb8;
+        boolean mappedIpv4 = first == 0 && (b[10] & 255) == 0xff && (b[11] & 255) == 0xff;
+        return first != 0xfc && first != 0xfd && first != 0xfe && !documentation && !mappedIpv4;
+    }
+    private boolean isSupportedContentType(String value) {
+        int separator = value.indexOf(';');
+        String mediaType = (separator < 0 ? value : value.substring(0, separator)).trim();
+        return "text/html".equals(mediaType) || "application/json".equals(mediaType);
     }
     private String readBounded(InputStream input) throws IOException {
         try (input) {

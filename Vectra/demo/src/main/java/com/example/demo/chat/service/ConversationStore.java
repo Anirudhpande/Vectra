@@ -11,6 +11,7 @@ import com.example.demo.chat.repository.StoredMessageRepository;
 import com.example.demo.chat.model.ImportedConversation;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -53,9 +54,24 @@ public class ConversationStore {
             Authentication authentication,
             String title,
             String provider,
+            String shareId,
             List<ImportedConversation.ImportedMessage> messages
     ) {
         User currentUser = currentUserService.getCurrentUser(authentication);
+        ConversationDocument existing = conversationRepository
+                .findByOwnerIdAndImportProviderAndImportShareId(currentUser.getId(), provider, shareId)
+                .orElse(null);
+        if (existing != null && "COMPLETED".equals(existing.getImportStatus())) {
+            return new Conversation(existing.getId(), currentUser.getId());
+        }
+        if (existing != null && "FAILED".equals(existing.getImportStatus())) {
+            messageRepository.deleteByConversationId(existing.getId());
+            conversationRepository.delete(existing);
+            existing = null;
+        }
+        if (existing != null) {
+            throw new IllegalStateException("An import for this conversation is already in progress");
+        }
         String id = UUID.randomUUID().toString();
         ConversationDocument document = new ConversationDocument(id, currentUser.getId());
         document.setTitle(title == null || title.isBlank() ? "Imported conversation" : title.trim());
@@ -63,19 +79,38 @@ public class ConversationStore {
         document.setTitleStatus("IMPORTED");
         document.setImported(true);
         document.setImportProvider(provider);
-        if (!messages.isEmpty() && messages.getFirst().createdAt() != null) document.setCreatedAt(messages.getFirst().createdAt());
-        document.setUpdatedAt(messages.getLast().createdAt() == null ? Instant.now() : messages.getLast().createdAt());
-        conversationRepository.save(document);
+        document.setImportShareId(shareId);
+        document.setImportStatus("PENDING");
+        // Conversation timestamps describe when Vectra imported it. Preserve
+        // source timestamps only on individual StoredMessage records.
+        Instant importTime = Instant.now();
+        document.setCreatedAt(importTime);
+        document.setUpdatedAt(importTime);
+        try {
+            conversationRepository.save(document);
+        } catch (DuplicateKeyException duplicate) {
+            ConversationDocument concurrent = conversationRepository
+                    .findByOwnerIdAndImportProviderAndImportShareId(currentUser.getId(), provider, shareId)
+                    .orElseThrow(() -> duplicate);
+            return new Conversation(concurrent.getId(), currentUser.getId());
+        }
         try {
             long sequence = 0;
             for (ImportedConversation.ImportedMessage message : messages) {
                 messageRepository.save(new StoredMessage(UUID.randomUUID().toString(), id, sequence++, message.role(), message.content(), message.createdAt()));
             }
             document.setNextSequence(sequence);
+            document.setImportStatus("COMPLETED");
             conversationRepository.save(document);
         } catch (RuntimeException exception) {
-            messageRepository.deleteByConversationId(id);
-            conversationRepository.delete(document);
+            document.setImportStatus("FAILED");
+            try { conversationRepository.save(document); } catch (RuntimeException stateFailure) { exception.addSuppressed(stateFailure); }
+            try {
+                messageRepository.deleteByConversationId(id);
+                conversationRepository.delete(document);
+            } catch (RuntimeException cleanupFailure) {
+                exception.addSuppressed(cleanupFailure);
+            }
             throw exception;
         }
         return new Conversation(id, currentUser.getId());
@@ -108,6 +143,7 @@ public class ConversationStore {
 
         return conversationRepository.findAllByOwnerId(currentUser.getId())
                 .stream()
+                .filter(document -> !document.isImported() || "COMPLETED".equals(document.getImportStatus()))
                 .map(document -> new ConversationSummary(
                         document.getId(),
                         document.getTitle(),
@@ -180,7 +216,7 @@ public class ConversationStore {
         String status = document.getTitleStatus();
         String source = document.getTitleSource();
 
-        if ("USER".equalsIgnoreCase(source)) {
+        if (document.isImported() || "USER".equalsIgnoreCase(source) || "IMPORT".equalsIgnoreCase(source)) {
             return false;
         }
 
@@ -216,7 +252,8 @@ public class ConversationStore {
             return;
         }
 
-        if ("USER".equalsIgnoreCase(document.getTitleSource())) {
+        if (document.isImported() || "USER".equalsIgnoreCase(document.getTitleSource())
+                || "IMPORT".equalsIgnoreCase(document.getTitleSource())) {
             return;
         }
 
@@ -238,7 +275,8 @@ public class ConversationStore {
                 .orElse(null);
 
         if (document == null
-                || "USER".equalsIgnoreCase(document.getTitleSource())) {
+                || document.isImported() || "USER".equalsIgnoreCase(document.getTitleSource())
+                || "IMPORT".equalsIgnoreCase(document.getTitleSource())) {
             return;
         }
 
@@ -262,7 +300,8 @@ public class ConversationStore {
         }
 
         // Protect against overwriting a user's manual title.
-        if ("USER".equalsIgnoreCase(document.getTitleSource())) {
+        if (document.isImported() || "USER".equalsIgnoreCase(document.getTitleSource())
+                || "IMPORT".equalsIgnoreCase(document.getTitleSource())) {
             return;
         }
 
@@ -281,7 +320,8 @@ public class ConversationStore {
                 .orElse(null);
 
         if (document == null
-                || "USER".equalsIgnoreCase(document.getTitleSource())) {
+                || document.isImported() || "USER".equalsIgnoreCase(document.getTitleSource())
+                || "IMPORT".equalsIgnoreCase(document.getTitleSource())) {
             return;
         }
 

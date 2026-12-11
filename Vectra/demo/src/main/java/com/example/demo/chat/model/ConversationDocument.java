@@ -3,10 +3,12 @@ package com.example.demo.chat.model;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
 
 import java.time.Instant;
 
 @Document(collection = "conversations")
+@CompoundIndex(name = "import_owner_provider_share_unique", def = "{'ownerId': 1, 'importProvider': 1, 'importShareId': 1}", unique = true, sparse = true)
 public class ConversationDocument {
 
     @Id
@@ -22,6 +24,8 @@ public class ConversationDocument {
     private String titleSource = "DEFAULT";
     private boolean imported;
     private String importProvider;
+    private String importShareId;
+    private String importStatus;
 
     private long nextSequence = 0;
 
@@ -108,6 +112,10 @@ public class ConversationDocument {
     public void setImported(boolean imported) { this.imported = imported; }
     public String getImportProvider() { return importProvider; }
     public void setImportProvider(String importProvider) { this.importProvider = importProvider; }
+    public String getImportShareId() { return importShareId; }
+    public void setImportShareId(String importShareId) { this.importShareId = importShareId; }
+    public String getImportStatus() { return importStatus; }
+    public void setImportStatus(String importStatus) { this.importStatus = importStatus; }
 
     public long getCompactedThroughSequence() {
         return compactedThroughSequence;

@@ -6,9 +6,16 @@ import org.springframework.data.mongodb.repository.MongoRepository;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Instant;
 
 public interface ConversationRepository
         extends MongoRepository<ConversationDocument, String> {
+
+    Optional<ConversationDocument> findByOwnerIdAndImportProviderAndImportShareId(
+            String ownerId, String importProvider, String importShareId);
+
+    List<ConversationDocument> findByImportedTrueAndImportStatusAndUpdatedAtBefore(
+            String importStatus, Instant cutoff);
 
     List<ConversationDocument> findAllByOwnerId(String ownerId);
 
