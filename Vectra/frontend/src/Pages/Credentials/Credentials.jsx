@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE } from '../../config'
 import { getCsrfHeaders } from '../../lib/csrf'
 import {
@@ -9,7 +9,6 @@ import {
   CheckCircle,
   Loader2,
   ChevronDown,
-  Zap,
   Trash2,
   ShieldCheck,
   ArrowLeft,
@@ -99,15 +98,32 @@ const StatusMessage = ({ type, children, onClose }) => {
   )
 }
 
+const describeCredentialFailure = (message) => {
+  const detail = String(message || '').trim()
+  const normalized = detail.toLowerCase()
+
+  if (normalized.includes('quota') || normalized.includes('rate limit')) {
+    return `Key check failed: the provider reported no quota or a rate limit. ${detail}`
+  }
+  if (normalized.includes('model') && (normalized.includes('available') || normalized.includes('access'))) {
+    return `Key check failed: the selected model is not available for this provider or free tier. ${detail}`
+  }
+  if (normalized.includes('invalid') || normalized.includes('unauthorized') || normalized.includes('401')) {
+    return `Key check failed: the API key was rejected as invalid. ${detail}`
+  }
+  return `Key check failed: ${detail || 'the provider could not verify this key. Check that the key is valid, has quota, and can access at least one available model.'}`
+}
+
 const Credentials = () => {
   const [credentials, setCredentials] = useState([])
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState('')
 
   // Add form state
-  const [formOpen, setFormOpen] = useState(false)
+  const [formOpen, setFormOpen] = useState(true)
   const [provider, setProvider] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const apiKeyInputRef = useRef(null)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
@@ -116,6 +132,14 @@ const Credentials = () => {
   const { refetch } = useAuth()
 
   const selectedProvider = PROVIDERS.find((item) => item.id === provider)
+
+  const selectProviderForForm = (providerId) => {
+    setProvider(providerId)
+    setFormOpen(true)
+    setSubmitError('')
+    setSubmitSuccess('')
+    window.requestAnimationFrame(() => apiKeyInputRef.current?.focus())
+  }
 
   // Load credentials
   const loadCredentials = useCallback(async () => {
@@ -184,17 +208,31 @@ const Credentials = () => {
         )
       }
 
+      // Registration stores the encrypted key; probing models gives the user
+      // immediate feedback that the provider can actually use it.
+      const modelResponse = await fetch(
+        `${API_BASE}/api/credentials/${encodeURIComponent(data.id)}/models`,
+        { credentials: 'include' },
+      )
+      const modelData = await modelResponse.json().catch(() => ({}))
+      if (!modelResponse.ok) {
+        throw new Error(modelData.message || modelData.error || 'The provider rejected the key while checking model access.')
+      }
+      if (!Array.isArray(modelData) || modelData.length === 0) {
+        throw new Error('No models are available for this key. Check quota and free-tier model access.')
+      }
+
       setSubmitSuccess(
-        `${data.providerName || selectedProvider?.label || provider} credential added successfully.`,
+        `${data.providerName || selectedProvider?.label || provider} key verified and connected.`,
       )
 
       setProvider('')
       setApiKey('')
-      setFormOpen(false)
+      setFormOpen(true)
 
       await loadCredentials()
     } catch (err) {
-      setSubmitError(err.message || 'Could not add credential.')
+      setSubmitError(describeCredentialFailure(err.message || 'Could not add credential.'))
     } finally {
       setSubmitting(false)
     }
@@ -290,7 +328,7 @@ const Credentials = () => {
       </header>
 
       {/* MAIN CONTENT */}
-      <main className="mx-auto max-w-5xl px-5 py-12 sm:px-8 lg:py-16">
+      <main className="w-full px-5 py-12 sm:px-8 lg:px-12 lg:py-16">
 
         {/* PAGE HEADER */}
         <div className="mb-10 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
@@ -303,21 +341,12 @@ const Credentials = () => {
               Your API keys.
             </h1>
 
-            <p className="mt-3 max-w-md text-sm leading-6 text-white/40">
+            <p className="mt-3 max-w-md text-sm leading-6 text-white/60">
               Connect your AI providers and bring your own models into Vectra.
-              Your credentials stay under your control.
+              Keys are stored encrypted, and you can delete them anytime.
             </p>
           </div>
 
-          <button
-            id="add-credential-btn"
-            type="button"
-            onClick={formOpen ? closeForm : openForm}
-            className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-white px-5 py-3 text-xs font-semibold text-black transition hover:bg-white/85 active:scale-[0.98]"
-          >
-            {formOpen ? <X size={15} /> : <Plus size={15} />}
-            {formOpen ? 'Close form' : 'Add API key'}
-          </button>
         </div>
 
         {/* SUCCESS / ERROR MESSAGES */}
@@ -339,54 +368,56 @@ const Credentials = () => {
           </StatusMessage>
         )}
 
+        <div className="grid gap-6 lg:grid-cols-2 lg:items-stretch">
+        <div className="flex h-full flex-col space-y-6 lg:col-start-2 lg:row-start-1">
         {/* SECURITY OVERVIEW */}
-        <section className="mb-10 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-white/[0.08] bg-[#090909] p-5">
-            <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-white/60">
-              <Key size={17} />
-            </div>
-
-            <p className="text-2xl font-medium tracking-tight text-white">
-              {credentials.length}
-            </p>
-
-            <p className="mt-1 text-xs text-white/35">
-              Connected credentials
-            </p>
+          <section className={`h-full rounded-2xl border border-white/[0.1] bg-[#090909] p-6 ${credentials.length ? 'opacity-90' : ''}`}>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/30">Need a key?</p>
+          <h2 className="mt-2 text-xl font-medium text-white/90">Don't have an API key yet?</h2>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">Create a provider key, then connect it here to use your own models in Vectra. Keys are encrypted at rest and can be removed whenever you want.</p>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            {[
+              {
+                id: 'gemini',
+                name: 'Google Gemini',
+                site: 'Google AI Studio',
+                url: 'https://aistudio.google.com/',
+                steps: ['Sign in with an adult Google account (18+).', 'Open API keys, choose a Cloud project, and select Create API key.', 'Copy the key once, then return here and connect it.'],
+                note: 'Free-tier prompts may be used by Google to improve its products. Do not paste sensitive or confidential information.',
+              },
+              {
+                id: 'groq',
+                name: 'Groq',
+                site: 'GroqCloud',
+                url: 'https://console.groq.com/keys',
+                steps: ['Sign in to GroqCloud and open API Keys.', 'Select Create API key, name it, and confirm the permissions.', 'Copy the key immediately—Groq shows it only once—then connect it here.'],
+                note: 'Key not working? Check that it was copied completely, has not been revoked, and that your selected model is available to your account.',
+              },
+            ].map((item) => (
+              <div key={item.id} className="rounded-xl border border-white/[0.1] bg-white/[0.025] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium text-white/90">{item.name}</h3>
+                  <span className="text-[10px] text-emerald-300/80">Free tier*</span>
+                </div>
+                <ol className="mt-3 space-y-2 text-xs leading-5 text-white/65">
+                  {item.steps.map((step, index) => <li key={step} className="flex gap-2"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/20 text-[10px] text-white/70">{index + 1}</span><span>{step}</span></li>)}
+                </ol>
+                <p className="mt-3 text-xs leading-5 text-amber-100/70">{item.note}</p>
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <a href={item.url} target="_blank" rel="noreferrer" className="text-xs text-white/75 underline decoration-white/30 underline-offset-4 hover:text-white">Open {item.site}</a>
+                  <button type="button" onClick={() => selectProviderForForm(item.id)} className="rounded-lg border border-white/[0.16] px-3 py-2 text-xs text-white/85 hover:bg-white/[0.08]">Add {item.name} key</button>
+                </div>
+              </div>
+            ))}
           </div>
-
-          <div className="rounded-xl border border-white/[0.08] bg-[#090909] p-5">
-            <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-white/60">
-              <Zap size={17} />
-            </div>
-
-            <p className="text-2xl font-medium tracking-tight text-white">
-              {new Set(credentials.map((item) => item.providerName)).size}
-            </p>
-
-            <p className="mt-1 text-xs text-white/35">
-              Provider types
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-white/[0.08] bg-[#090909] p-5">
-            <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.035] text-white/60">
-              <ShieldCheck size={17} />
-            </div>
-
-            <p className="text-sm font-medium text-white/85">
-              BYOK enabled
-            </p>
-
-            <p className="mt-1 text-xs text-white/35">
-              Bring your own keys
-            </p>
-          </div>
+          <p className="mt-4 text-xs leading-5 text-white/55">*Free access is subject to provider quotas, rate limits, and model availability. A key not working? Re-copy it, check quota and account access, then try again. Vectra does not provide API credits.</p>
         </section>
+
+        </div>
 
         {/* ADD CREDENTIAL FORM */}
         {formOpen && (
-          <section className="mb-10 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#090909]">
+          <section className="mb-0 h-full overflow-hidden rounded-2xl border border-white/[0.1] bg-[#090909] lg:col-start-1 lg:row-start-1">
             <div className="border-b border-white/[0.07] px-6 py-5">
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/30">
                 New connection
@@ -459,6 +490,7 @@ const Credentials = () => {
 
                 <input
                   id="api-key-input"
+                  ref={apiKeyInputRef}
                   type="password"
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
@@ -476,9 +508,8 @@ const Credentials = () => {
                     className="mt-0.5 shrink-0 text-white/30"
                   />
 
-                  <p className="text-[11px] leading-5 text-white/35">
-                    Your key is sent securely to Vectra for encrypted storage.
-                    Never share your API key with anyone.
+                  <p className="text-xs leading-5 text-white/60">
+                    Your key is transmitted to Vectra and stored encrypted. You can delete it anytime; never paste it into chat messages.
                   </p>
                 </div>
               </div>
@@ -496,7 +527,7 @@ const Credentials = () => {
               <div className="flex flex-col-reverse gap-2 border-t border-white/[0.07] pt-5 sm:flex-row sm:justify-end">
                 <button
                   type="button"
-                  onClick={closeForm}
+                  onClick={() => { setProvider(''); setApiKey(''); setSubmitError('') }}
                   disabled={submitting}
                   className="rounded-lg border border-white/[0.09] px-5 py-2.5 text-xs font-medium text-white/55 transition hover:bg-white/[0.05] hover:text-white disabled:opacity-40"
                 >
@@ -519,14 +550,34 @@ const Credentials = () => {
                 </button>
               </div>
             </form>
+            <div className="mx-6 mb-6 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45">
+                What happens when you connect
+              </p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <div>
+                  <p className="text-xs font-medium text-white/80">1. Encrypted storage</p>
+                  <p className="mt-1 text-xs leading-5 text-white/55">Your key is saved encrypted and masked in this page.</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-white/80">2. Access check</p>
+                  <p className="mt-1 text-xs leading-5 text-white/55">Vectra checks whether the provider returns available models.</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-white/80">3. Ready to chat</p>
+                  <p className="mt-1 text-xs leading-5 text-white/55">Use the connected key in Chat, then delete it here anytime.</p>
+                </div>
+              </div>
+            </div>
           </section>
         )}
+        </div>
 
         {/* REGISTERED CREDENTIALS */}
         <section>
           <div className="mb-5 flex items-end justify-between gap-3">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/30">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] mt-3 text-white/30">
                 Connections
               </p>
 
@@ -691,4 +742,3 @@ const Credentials = () => {
 }
 
 export default Credentials
-  
