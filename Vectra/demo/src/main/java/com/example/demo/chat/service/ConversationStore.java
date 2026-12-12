@@ -11,6 +11,7 @@ import com.example.demo.chat.repository.StoredMessageRepository;
 import com.example.demo.chat.model.ImportedConversation;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.time.Instant;
@@ -24,22 +25,30 @@ public class ConversationStore {
     private final ConversationRepository conversationRepository;
     private final StoredMessageRepository messageRepository;
     private final CurrentUserService currentUserService;
+    private final int maxImportedMessages;
+    private final int maxImportedMessageBytes;
+    private final long maxImportedContentBytes;
 
     public ConversationStore(
             ConversationRepository conversationRepository,
             StoredMessageRepository messageRepository,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            @Value("${vectra.import.max-messages:10000}") int maxImportedMessages,
+            @Value("${vectra.import.max-message-bytes:1048576}") int maxImportedMessageBytes,
+            @Value("${vectra.import.max-content-bytes:33554432}") long maxImportedContentBytes
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.currentUserService = currentUserService;
+        this.maxImportedMessages = maxImportedMessages;
+        this.maxImportedMessageBytes = maxImportedMessageBytes;
+        this.maxImportedContentBytes = maxImportedContentBytes;
     }
 
     // Create conversation for authenticated user
     public Conversation createConversation(Authentication authentication) {
 
         User currentUser = currentUserService.getCurrentUser(authentication);
-
         String id = UUID.randomUUID().toString();
 
         ConversationDocument document =
@@ -50,6 +59,19 @@ public class ConversationStore {
         return new Conversation(id, currentUser.getId());
     }
 
+    private void validateImportSize(List<ImportedConversation.ImportedMessage> messages) {
+        if (messages == null || messages.size() > maxImportedMessages) {
+            throw new ConversationImportException(ConversationImportException.Kind.IMPORT_TOO_LARGE, "Imported conversation exceeds the maximum message count");
+        }
+        long total = 0;
+        for (ImportedConversation.ImportedMessage message : messages) {
+            long bytes = message == null || message.content() == null ? 0 : message.content().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (bytes > maxImportedMessageBytes) throw new ConversationImportException(ConversationImportException.Kind.IMPORT_TOO_LARGE, "Imported message exceeds the maximum message size");
+            total = Math.addExact(total, bytes);
+            if (total > maxImportedContentBytes) throw new ConversationImportException(ConversationImportException.Kind.IMPORT_TOO_LARGE, "Imported conversation exceeds the maximum content size");
+        }
+    }
+
     public Conversation createImportedConversation(
             Authentication authentication,
             String title,
@@ -58,6 +80,7 @@ public class ConversationStore {
             List<ImportedConversation.ImportedMessage> messages
     ) {
         User currentUser = currentUserService.getCurrentUser(authentication);
+        validateImportSize(messages);
         ConversationDocument existing = conversationRepository
                 .findByOwnerIdAndImportProviderAndImportShareId(currentUser.getId(), provider, shareId)
                 .orElse(null);

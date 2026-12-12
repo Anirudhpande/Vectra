@@ -29,6 +29,8 @@ const providers = [
 const ChatImport = () => {
   const navigate = useNavigate()
   const [shareUrl, setShareUrl] = useState('')
+  const [pasteText, setPasteText] = useState('')
+  const [method, setMethod] = useState('url')
   const [selectedProvider, setSelectedProvider] = useState('CHATGPT')
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
@@ -41,18 +43,18 @@ const ChatImport = () => {
 
   const submit = async (event) => {
     event.preventDefault()
-    if (!validUrl || submitting.current) return
+    if ((method === 'url' ? !validUrl : !pasteText.trim()) || submitting.current) return
     submitting.current = true
     setImporting(true)
     setError('')
     setResult(null)
     try {
       const csrfHeaders = await getCsrfHeaders()
-      const response = await fetch(`${API_BASE}/api/chats/import`, {
+      const response = await fetch(`${API_BASE}${method === 'url' ? '/api/chats/import' : '/api/chats/import/text'}`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...csrfHeaders },
-        body: JSON.stringify({ shareUrl: shareUrl.trim() }),
+        body: JSON.stringify(method === 'url' ? { shareUrl: shareUrl.trim() } : { text: pasteText }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.detail || data.message || data.error || 'Could not import this conversation.')
@@ -113,6 +115,14 @@ const ChatImport = () => {
                 </button>
               })}
             </div>
+          </section>
+
+          <section className="mt-4 rounded-xl border border-white/[0.1] bg-white/[0.025] p-5 sm:p-7">
+            <div className="flex gap-2 border-b border-white/[0.08] pb-4">
+              <button type="button" onClick={() => setMethod('url')} className={`rounded-md px-3 py-2 text-xs ${method === 'url' ? 'bg-white text-black' : 'text-white/55'}`}>Public link</button>
+              <button type="button" onClick={() => setMethod('paste')} className={`rounded-md px-3 py-2 text-xs ${method === 'paste' ? 'bg-white text-black' : 'text-white/55'}`}>Paste text</button>
+            </div>
+            {method === 'paste' ? <form onSubmit={submit} className="mt-5"><label className="text-[11px] font-medium text-white/55" htmlFor="paste-text">Conversation text</label><p className="mt-1 text-xs text-white/40">Use User: and Assistant: labels. Continuation lines are preserved.</p><textarea id="paste-text" value={pasteText} maxLength={2 * 1024 * 1024} onChange={(event) => { setPasteText(event.target.value); setError(''); setResult(null) }} rows={12} placeholder={'User: How does DNS work?\n\nAssistant: DNS translates domain names...'} className="mt-2 w-full rounded-lg border border-white/[0.12] bg-black px-4 py-3 text-sm text-white outline-none placeholder:text-white/25 focus:border-white/35" /><div className="mt-2 flex items-center justify-between text-xs text-white/35"><span>{pasteText.length.toLocaleString()} / 2,097,152 characters</span><button type="button" onClick={() => setPasteText('')} className="text-white/55 hover:text-white">Clear</button></div><button type="submit" disabled={!pasteText.trim() || importing} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-white px-5 py-3 text-xs font-semibold text-black disabled:opacity-35">{importing ? 'Importing…' : 'Import pasted conversation'}</button></form> : null}
           </section>
 
           <section className="mt-4 rounded-xl border border-white/[0.1] bg-white/[0.025] p-5 sm:p-7">

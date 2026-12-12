@@ -16,6 +16,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.time.Instant;
+import java.security.MessageDigest;
 
 @Service
 public class ConversationImportService {
@@ -92,6 +96,31 @@ public class ConversationImportService {
                     wrapped.getProvider(), wrapped.getHostname(), exception.getClass().getSimpleName());
             throw wrapped;
         }
+    }
+
+    public ImportResult importPastedText(String text, Authentication authentication) {
+        if (text == null || text.isBlank()) throw new ConversationImportException(ConversationImportException.Kind.INVALID_URL, "Pasted conversation text is required");
+        if (text.getBytes(StandardCharsets.UTF_8).length > 2 * 1024 * 1024) throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED, "Pasted conversation text is too large");
+        List<ImportedConversation.ImportedMessage> messages = new ArrayList<>();
+        String role = null; StringBuilder content = new StringBuilder();
+        for (String line : text.replace("\r\n", "\n").split("\n", -1)) {
+            String nextRole = line.startsWith("User:") ? "user" : line.startsWith("Assistant:") ? "assistant" : null;
+            if (nextRole != null) {
+                if (role != null && !content.toString().isBlank()) messages.add(new ImportedConversation.ImportedMessage(role, content.toString().trim(), Instant.now()));
+                role = nextRole; content.setLength(0); content.append(line.substring(line.indexOf(':') + 1).stripLeading());
+            } else if (role != null) { if (content.length() > 0) content.append('\n'); content.append(line); }
+        }
+        if (role != null && !content.toString().isBlank()) messages.add(new ImportedConversation.ImportedMessage(role, content.toString().trim(), Instant.now()));
+        if (messages.isEmpty()) throw new ConversationImportException(ConversationImportException.Kind.UNSUPPORTED_FORMAT, "Use User: and Assistant: message labels");
+        String identity;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            identity = java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+        ConversationStore.Conversation conversation = conversationStore.createImportedConversation(authentication, "Imported pasted conversation", "PASTED", identity, messages);
+        return new ImportResult(conversation.getId(), "Imported pasted conversation", "PASTED", messages.size());
     }
 
     private void logChatGptFetch(FetchedSharePage page) {
