@@ -100,16 +100,7 @@ public class OpenAIProvider implements Provider {
                 .build();
 
         HttpResponse<String> response = execute(request);
-
-        if (!isSuccessful(response.statusCode())) {
-            throw new Exception(
-                    "OpenAI model discovery failed: "
-                            + extractErrorMessage(
-                            response.body(),
-                            response.statusCode()
-                    )
-            );
-        }
+        
 
         return parseModels(response.body());
     }
