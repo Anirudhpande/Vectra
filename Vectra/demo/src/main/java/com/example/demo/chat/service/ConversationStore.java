@@ -33,9 +33,9 @@ public class ConversationStore {
             ConversationRepository conversationRepository,
             StoredMessageRepository messageRepository,
             CurrentUserService currentUserService,
-            @Value("${vectra.import.max-messages:10000}") int maxImportedMessages,
-            @Value("${vectra.import.max-message-bytes:1048576}") int maxImportedMessageBytes,
-            @Value("${vectra.import.max-content-bytes:33554432}") long maxImportedContentBytes
+            @Value("${vectra.import.max-messages:3000}") int maxImportedMessages,
+            @Value("${vectra.import.max-message-bytes:524288}") int maxImportedMessageBytes,
+            @Value("${vectra.import.max-content-bytes:8388608}") long maxImportedContentBytes
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;

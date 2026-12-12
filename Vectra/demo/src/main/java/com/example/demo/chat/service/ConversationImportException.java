@@ -3,7 +3,7 @@ package com.example.demo.chat.service;
 import org.springframework.http.HttpStatus;
 
 public class ConversationImportException extends RuntimeException {
-    public enum Kind { INVALID_URL, UNAVAILABLE, UNSUPPORTED_FORMAT, EMPTY_CONVERSATION, FETCH_FAILED, IMPORT_TOO_LARGE, PERSISTENCE_FAILED }
+    public enum Kind { INVALID_URL, UNAVAILABLE, UNSUPPORTED_FORMAT, EMPTY_CONVERSATION, FETCH_FAILED, IMPORT_TOO_LARGE, RATE_LIMITED, PERSISTENCE_FAILED }
     public enum Stage { DETECTION, FETCHING, PARSING, PERSISTENCE }
     private final Kind kind;
     private final Stage stage;
@@ -20,6 +20,7 @@ public class ConversationImportException extends RuntimeException {
             case INVALID_URL -> Stage.DETECTION;
             case UNAVAILABLE, FETCH_FAILED -> Stage.FETCHING;
             case UNSUPPORTED_FORMAT, EMPTY_CONVERSATION, IMPORT_TOO_LARGE -> Stage.PARSING;
+            case RATE_LIMITED -> Stage.FETCHING;
             case PERSISTENCE_FAILED -> Stage.PERSISTENCE;
         };
         this.code = switch (kind) {
@@ -29,6 +30,7 @@ public class ConversationImportException extends RuntimeException {
             case UNSUPPORTED_FORMAT -> "UNSUPPORTED_SHARE_FORMAT";
             case EMPTY_CONVERSATION -> "EMPTY_CONVERSATION";
             case IMPORT_TOO_LARGE -> "IMPORT_TOO_LARGE";
+            case RATE_LIMITED -> "IMPORT_RATE_LIMITED";
             case PERSISTENCE_FAILED -> "IMPORT_PERSISTENCE_FAILED";
         };
     }
@@ -46,6 +48,7 @@ public class ConversationImportException extends RuntimeException {
             case INVALID_URL -> HttpStatus.BAD_REQUEST;
             case EMPTY_CONVERSATION, UNSUPPORTED_FORMAT -> HttpStatus.UNPROCESSABLE_CONTENT;
             case IMPORT_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
+            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case UNAVAILABLE -> HttpStatus.NOT_FOUND;
             case FETCH_FAILED -> HttpStatus.BAD_GATEWAY;
             case PERSISTENCE_FAILED -> HttpStatus.INTERNAL_SERVER_ERROR;

@@ -31,10 +31,10 @@ public class SharePageFetcher {
     private static final int MAX_REDIRECTS = 3;
     private static final Set<String> HOSTS = Set.of("chatgpt.com", "claude.ai", "gemini.google.com", "share.gemini.google", "g.co");
 
-    public SharePageFetcher() { this(16 * 1024 * 1024); }
+    public SharePageFetcher() { this(8 * 1024 * 1024); }
 
     @Autowired
-    public SharePageFetcher(@Value("${vectra.import.max-response-bytes:16777216}") int maxBytes) {
+    public SharePageFetcher(@Value("${vectra.import.max-response-bytes:8388608}") int maxBytes) {
         if (maxBytes < 1024) throw new IllegalArgumentException("Import response limit must be at least 1024 bytes");
         this.maxBytes = maxBytes;
     }

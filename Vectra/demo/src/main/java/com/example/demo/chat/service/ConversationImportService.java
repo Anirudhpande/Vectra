@@ -31,13 +31,20 @@ public class ConversationImportService {
     private final ClaudeShareParser claudeParser;
     private final GeminiShareParser geminiParser;
     private final ConversationStore conversationStore;
+    private final ImportAdmission importAdmission;
     @Value("${vectra.import.debug.capture-chatgpt:false}")
     private boolean captureChatGptResponse;
 
-    public ConversationImportService(ShareProviderDetector detector, SharePageFetcher fetcher, ChatGptShareParser chatGptParser, ClaudeShareParser claudeParser, GeminiShareParser geminiParser, ConversationStore conversationStore) {
-        this.detector = detector; this.fetcher = fetcher; this.chatGptParser = chatGptParser; this.claudeParser = claudeParser; this.geminiParser = geminiParser; this.conversationStore = conversationStore;
+    public ConversationImportService(ShareProviderDetector detector, SharePageFetcher fetcher, ChatGptShareParser chatGptParser, ClaudeShareParser claudeParser, GeminiShareParser geminiParser, ConversationStore conversationStore, ImportAdmission importAdmission) {
+        this.detector = detector; this.fetcher = fetcher; this.chatGptParser = chatGptParser; this.claudeParser = claudeParser; this.geminiParser = geminiParser; this.conversationStore = conversationStore; this.importAdmission = importAdmission;
     }
     public ImportResult importConversation(String shareUrl, Authentication authentication) {
+        try (ImportAdmission.Permit ignored = importAdmission.acquire(authentication)) {
+            return importConversationInternal(shareUrl, authentication);
+        }
+    }
+
+    private ImportResult importConversationInternal(String shareUrl, Authentication authentication) {
         ShareProviderDetector.Provider provider = null;
         URI uri = null;
         URI fetchedUri = null;
@@ -99,6 +106,12 @@ public class ConversationImportService {
     }
 
     public ImportResult importPastedText(String text, Authentication authentication) {
+        try (ImportAdmission.Permit ignored = importAdmission.acquire(authentication)) {
+            return importPastedTextInternal(text, authentication);
+        }
+    }
+
+    private ImportResult importPastedTextInternal(String text, Authentication authentication) {
         if (text == null || text.isBlank()) throw new ConversationImportException(ConversationImportException.Kind.INVALID_URL, "Pasted conversation text is required");
         if (text.getBytes(StandardCharsets.UTF_8).length > 2 * 1024 * 1024) throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED, "Pasted conversation text is too large");
         List<ImportedConversation.ImportedMessage> messages = new ArrayList<>();
