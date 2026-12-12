@@ -8,7 +8,7 @@ import org.springframework.data.mongodb.core.index.CompoundIndex;
 import java.time.Instant;
 
 @Document(collection = "conversations")
-@CompoundIndex(name = "import_owner_provider_share_unique", def = "{'ownerId': 1, 'importProvider': 1, 'importShareId': 1}", unique = true, sparse = true)
+@CompoundIndex(name = "import_owner_provider_share_unique", def = "{'ownerId': 1, 'importProvider': 1, 'importShareId': 1}", unique = true, partialFilter = "{'imported': true, 'importProvider': {'$exists': true, '$type': 'string'}, 'importShareId': {'$exists': true, '$type': 'string'}}")
 public class ConversationDocument {
 
     @Id

@@ -13,6 +13,8 @@ import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,9 +27,17 @@ import java.util.Set;
 
 @Component
 public class SharePageFetcher {
-    private static final int MAX_BYTES = 2 * 1024 * 1024;
+    private final int maxBytes;
     private static final int MAX_REDIRECTS = 3;
     private static final Set<String> HOSTS = Set.of("chatgpt.com", "claude.ai", "gemini.google.com", "share.gemini.google", "g.co");
+
+    public SharePageFetcher() { this(16 * 1024 * 1024); }
+
+    @Autowired
+    public SharePageFetcher(@Value("${vectra.import.max-response-bytes:16777216}") int maxBytes) {
+        if (maxBytes < 1024) throw new IllegalArgumentException("Import response limit must be at least 1024 bytes");
+        this.maxBytes = maxBytes;
+    }
 
     public FetchedSharePage fetch(URI initialUri) {
         URI uri = initialUri;
@@ -95,7 +105,7 @@ public class SharePageFetcher {
         return (b[0]&255)!=0xfc&&(b[0]&255)!=0xfd&&(b[0]&255)!=0xfe&&!doc&&!mapped;
     }
     private boolean isSupportedContentType(String v) { int i=v.indexOf(';'); String m=(i<0?v:v.substring(0,i)).trim(); return "text/html".equals(m)||"application/json".equals(m); }
-    private String readBounded(HttpEntity entity) throws IOException { if (entity == null) return ""; try (InputStream in=entity.getContent()) { byte[] b=in.readNBytes(MAX_BYTES+1); if (b.length>MAX_BYTES) throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED,"Public conversation is too large to import"); return new String(b, StandardCharsets.UTF_8); } }
+    private String readBounded(HttpEntity entity) throws IOException { if (entity == null) return ""; if (entity.getContentLength() > maxBytes) throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED,"Public conversation is too large to import"); try (InputStream in=entity.getContent()) { byte[] b=in.readNBytes(maxBytes+1); if (b.length>maxBytes) throw new ConversationImportException(ConversationImportException.Kind.FETCH_FAILED,"Public conversation is too large to import"); return new String(b, StandardCharsets.UTF_8); } }
     private String headerValue(CloseableHttpResponse response, String name) { var h=response.getFirstHeader(name); return h == null ? "" : h.getValue().toLowerCase(Locale.ROOT); }
     private String userAgent() { return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"; }
     private ConversationImportException unavailable(String m) { return new ConversationImportException(ConversationImportException.Kind.UNAVAILABLE,m); }
