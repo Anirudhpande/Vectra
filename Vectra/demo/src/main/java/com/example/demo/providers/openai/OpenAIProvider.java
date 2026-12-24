@@ -252,9 +252,7 @@ public class OpenAIProvider implements Provider {
                         "\"image_url\":\"data:[^\"]+\"",
                         "\"image_url\":\"[REDACTED]\""
                 );
-
-        System.out.println(debugJson);
-        System.out.println(json.toString());
+        
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(RESPONSES_URL))
